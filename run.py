@@ -1,8 +1,5 @@
 import os
 import argparse
-import matplotlib.pyplot as plt
-import numpy as np
-from tqdm import *
 
 parser = argparse.ArgumentParser('Fine-Tuning Neural Simulators')
 
@@ -12,6 +9,8 @@ parser.add_argument('--epochs', type=int, default=500, help='maximum epochs')
 parser.add_argument('--weight_decay', type=float, default=1e-5, help='optimizer weight decay')
 parser.add_argument('--pct_start', type=float, default=0.3, help='oncycle lr schedule')
 parser.add_argument('--batch-size', type=int, default=8, help='batch size')
+parser.add_argument('--num_points', type=int, default=100000, help='sampled points per IPC frame')
+parser.add_argument('--full_mesh_batch_size', type=int, default=1, help='batch size for full mesh IPC evaluation')
 parser.add_argument("--gpu", type=str, default='0', help="GPU index to use")
 parser.add_argument('--max_grad_norm', type=float, default=None, help='make the training stable')
 parser.add_argument('--optimizer', type=str, default='AdamW', help='optimizer type, select from Adam, AdamW')
@@ -22,9 +21,9 @@ parser.add_argument('--gamma', type=float, default=0.5, help='decay parameter fo
 
 ## data
 parser.add_argument('--data_path', type=str, default='./data', help='data folder, should change accordingly')
-parser.add_argument('--loader', type=str, default='airfoil', help='type of data loader')
-parser.add_argument('--ntrain', type=int, default=1000, help='training data numbers')
-parser.add_argument('--ntest', type=int, default=200, help='test data numbers')
+parser.add_argument('--loader', type=str, default='IPC', help='type of data loader')
+parser.add_argument('--ntrain', type=int, default=180, help='training data numbers')
+parser.add_argument('--ntest', type=int, default=29, help='test data numbers')
 parser.add_argument('--normalize', type=bool, default=False, help='make normalization to output')
 parser.add_argument('--norm_type', type=str, default='UnitTransformer',
                     help='dataset normalize type. select from [UnitTransformer, UnitGaussianNormalizer]')
@@ -35,8 +34,8 @@ parser.add_argument('--fun_dim', type=int, default=0, help='input observation di
 parser.add_argument('--out_dim', type=int, default=1, help='output observation dimension')
 
 ## task
-parser.add_argument('--task', type=str, default='steady',
-                    help='select from [steady, GeoPT_finetune]')
+parser.add_argument('--task', type=str, default='IPC',
+                    help='select from [IPC]')
 parser.add_argument('--dynamics', type=str, default='hull',
                     help='select from [hull, craft, drivAerml, nasa, crash]')
 ## models
@@ -70,14 +69,11 @@ os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
 
 def main():
 
-    if args.task == 'GeoPT_finetune':
-        from exp.GeoPT_finetune import Exp_Steady
-        exp = Exp_Steady(args)
-    elif args.task == 'steady_cond':
-        from exp.steady_cond import Exp_Steady
-        exp = Exp_Steady(args)
+    if args.task == 'IPC':
+        from exp.GeoPT_ipc import Exp_IPC
+        exp = Exp_IPC(args)
     else:
-        raise ValueError('task not supported')
+        raise ValueError('task not supported. IPC-only pipeline supports --task IPC')
 
     if eval:
         exp.test()
