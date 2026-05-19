@@ -24,7 +24,7 @@ parser.add_argument('--data_path', type=str, default='./data', help='data folder
 parser.add_argument('--loader', type=str, default='IPC', help='type of data loader')
 parser.add_argument('--ntrain', type=int, default=180, help='training data numbers')
 parser.add_argument('--ntest', type=int, default=29, help='test data numbers')
-parser.add_argument('--normalize', type=bool, default=False, help='make normalization to output')
+parser.add_argument('--normalize', type=int, default=0, help='make normalization to output')
 parser.add_argument('--norm_type', type=str, default='UnitTransformer',
                     help='dataset normalize type. select from [UnitTransformer, UnitGaussianNormalizer]')
 parser.add_argument('--geotype', type=str, default='unstructured',
