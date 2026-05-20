@@ -33,20 +33,29 @@ FEATURE_LAYOUT = [
     "type_embed",
     "part_embed",
 ]
-TARGET_LAYOUT = ["delta_pos_x", "delta_pos_y", "delta_pos_z"]
+TARGET_LAYOUT = ["accel_x", "accel_y", "accel_z"]
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Preprocess IPC dev cloth/hand OBJ sequence into 11D node features "
-            "and 3D cloth displacement targets."
+            "and 3D cloth acceleration targets."
         )
     )
     parser.add_argument("--raw-root", type=Path, default=DEFAULT_RAW_ROOT)
     parser.add_argument("--out-root", type=Path, default=DEFAULT_OUT_ROOT)
     parser.add_argument("--dtype", choices=("float32", "float64"), default="float32")
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--downsample",
+        type=int,
+        default=1,
+        help=(
+            "Point-level downsample stride applied after full x/y assembly. "
+            "For example, 4 keeps row indices 0, 4, 8, ..."
+        ),
+    )
     parser.add_argument("--start-frame", type=int, default=1)
     parser.add_argument("--end-frame", type=int, default=209)
     parser.add_argument(
@@ -151,9 +160,11 @@ def build_part_embed(component_vertex_counts: list[int], dtype: np.dtype) -> np.
 
 def validate_args(args: argparse.Namespace) -> None:
     if args.start_frame < 1:
-        raise ValueError("--start-frame must be >= 1 because cloth velocity uses t-1")
+        raise ValueError("--start-frame must be >= 1 because cloth acceleration uses t-1")
     if args.end_frame < args.start_frame:
         raise ValueError("--end-frame must be >= --start-frame")
+    if args.downsample < 1:
+        raise ValueError("--downsample must be >= 1")
     if args.limit is not None and args.limit <= 0:
         raise ValueError("--limit must be positive when provided")
 
@@ -295,7 +306,7 @@ def assemble_frame(
     x[cloth_vertices:, 9] = 0.0
     x[cloth_vertices:, 10] = part_embed
 
-    y[:cloth_vertices] = cloth_next - cloth_pos
+    y[:cloth_vertices] = cloth_next + cloth_prev - 2.0 * cloth_pos
 
     if not np.isfinite(x).all():
         raise RuntimeError(f"Non-finite values found in x for frame {frame:06d}")
@@ -313,7 +324,9 @@ def write_manifest(
     hand_vertices: int,
     component_vertex_counts: list[int],
     dtype: np.dtype,
+    processed_point_count: int,
 ) -> None:
+    total_vertices = cloth_vertices + hand_vertices
     manifest = {
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "raw_root": str(args.raw_root),
@@ -329,10 +342,16 @@ def write_manifest(
         "vertex_counts": {
             "cloth": cloth_vertices,
             "hand": hand_vertices,
-            "total": cloth_vertices + hand_vertices,
+            "total": total_vertices,
             "component_count": len(component_vertex_counts),
             "component_vertex_counts": component_vertex_counts,
         },
+        "processed_point_count": processed_point_count,
+        "downsample": args.downsample,
+        "downsample_rule": (
+            "after assembling full x/y for each frame, keep rows [0::downsample]; "
+            "1-based selected point ids are 1, 1+downsample, 1+2*downsample, ..."
+        ),
         "point_order": "cloth vertices first, merged-surface hand vertices second",
         "feature_layout": FEATURE_LAYOUT,
         "target_layout": TARGET_LAYOUT,
@@ -341,8 +360,9 @@ def write_manifest(
             "cloth": "cloth_pos[t] - cloth_pos[t-1], no dt division",
             "hand": "hand_pos[t+1] - hand_pos[t], no dt division",
         },
-        "target_rule": {
-            "cloth": "cloth_pos[t+1] - cloth_pos[t]",
+        "target_rule": "acceleration",
+        "target_formula": {
+            "cloth": "cloth_pos[t+1] + cloth_pos[t-1] - 2 * cloth_pos[t]",
             "hand": "[0, 0, 0]",
         },
         "normal_rule": {
@@ -360,8 +380,8 @@ def write_manifest(
             },
         },
         "output_files": {
-            "x": "x_%06d.npy, shape=(total_vertices, 11)",
-            "y": "y_%06d.npy, shape=(total_vertices, 3)",
+            "x": "x_%06d.npy, shape=(processed_point_count, 11)",
+            "y": "y_%06d.npy, shape=(processed_point_count, 3)",
         },
     }
     with (out_root / "preprocess_manifest.json").open("w", encoding="utf-8") as f:
@@ -392,9 +412,10 @@ def main() -> None:
         "[Info] "
         f"frames={frames[0]:06d}..{frames[-1]:06d} count={len(frames)} "
         f"cloth={cloth_vertices} hand={hand_vertices} merged={merged_vertices} "
-        f"dtype={dtype}"
+        f"downsample={args.downsample} dtype={dtype}"
     )
 
+    processed_point_count: int | None = None
     for index, frame in enumerate(frames, start=1):
         x, y = assemble_frame(
             raw_root_str=raw_root_str,
@@ -404,11 +425,23 @@ def main() -> None:
             part_embed=part_embed,
             dtype=dtype,
         )
+        x = np.ascontiguousarray(x[:: args.downsample])
+        y = np.ascontiguousarray(y[:: args.downsample])
+        if processed_point_count is None:
+            processed_point_count = int(x.shape[0])
+        elif x.shape[0] != processed_point_count:
+            raise RuntimeError(
+                f"Processed point count changed at frame {frame:06d}: "
+                f"{x.shape[0]} != {processed_point_count}"
+            )
         x_path = out_root / f"x_{frame:06d}.npy"
         y_path = out_root / f"y_{frame:06d}.npy"
         np.save(x_path, x)
         np.save(y_path, y)
         print(f"[OK] {index:04d}/{len(frames):04d} frame={frame:06d} x={x.shape} y={y.shape}")
+
+    if processed_point_count is None:
+        raise RuntimeError("No frames were processed")
 
     write_manifest(
         out_root=out_root,
@@ -418,6 +451,7 @@ def main() -> None:
         hand_vertices=hand_vertices,
         component_vertex_counts=component_vertex_counts,
         dtype=dtype,
+        processed_point_count=int(processed_point_count),
     )
     print(f"[Done] wrote manifest: {out_root / 'preprocess_manifest.json'}")
 

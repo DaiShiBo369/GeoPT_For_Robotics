@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-python run.py \
+"${PYTHON:-python}" run.py \
   --task IPC \
   --loader IPC \
   --data_path data_ipc/dev/processed_11d/cybertetic_hands_affine_parts_selfcontact_210f \
@@ -25,12 +25,12 @@ python run.py \
   --dropout 0.0 \
   --checkpoint 0 \
   --slice_num 32 \
-  --batch-size 1 \
-  --num_points 100000 \
+  --batch-size 4 \
+  --num_points 28294 \
   --full_mesh_batch_size 1 \
   --ntrain 180 \
   --ntest 29 \
-  --epochs 500 \
+  --epochs 20 \
   --eval 0 \
   --vis_num 0 \
   --finetune 0 \

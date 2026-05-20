@@ -84,3 +84,16 @@ training_logs/
 *.pth
 *.ckpt
 *.log
+
+# Old / backup directories
+[Oo][Ll][Dd]/
+[Oo][Ll][Dd]_*/
+*_[Oo][Ll][Dd]/
+[Oo][Ll][Dd]-*/
+*-[Oo][Ll][Dd]/
+[Oo][Ll][Dd].*/
+*.[Oo][Ll][Dd]/
+
+#Agent
+.claude/
+ 

@@ -1,10 +1,10 @@
+import json
 import os
 
 import numpy as np
 import torch
 
 from exp.exp_basic import Exp_Basic
-from utils.loss import L2Loss
 
 
 class Exp_IPC(Exp_Basic):
@@ -25,15 +25,51 @@ class Exp_IPC(Exp_Basic):
     def _forward(self, pos, fx):
         return self.model(pos, fx)
 
+    def _cloth_mask(self, fx: torch.Tensor) -> torch.Tensor:
+        if fx.ndim != 3 or fx.size(-1) <= 9:
+            raise RuntimeError(f"IPC fx must have shape [B, N, >=10], got {tuple(fx.shape)}")
+        return fx[..., 9] > 0.5
+
+    def _require_cloth_points(self, mask: torch.Tensor) -> torch.Tensor:
+        if mask.ndim != 2:
+            raise RuntimeError(f"IPC cloth mask must have shape [B, N], got {tuple(mask.shape)}")
+
+        cloth_counts = mask.sum(dim=1)
+        if (cloth_counts == 0).any().item():
+            missing = (cloth_counts == 0).nonzero(as_tuple=False).flatten().detach().cpu().tolist()
+            raise RuntimeError(f"IPC batch samples have no cloth points at batch indices: {missing}")
+        return cloth_counts
+
+    def _cloth_relative_l2(self, out: torch.Tensor, y: torch.Tensor, fx: torch.Tensor) -> torch.Tensor:
+        if out.shape != y.shape:
+            raise RuntimeError(f"IPC prediction/target shape mismatch: out={tuple(out.shape)}, y={tuple(y.shape)}")
+
+        mask = self._cloth_mask(fx)
+        if out.shape[:2] != mask.shape:
+            raise RuntimeError(f"IPC output/mask shape mismatch: out={tuple(out.shape)}, mask={tuple(mask.shape)}")
+        self._require_cloth_points(mask)
+        return self._cloth_relative_l2_with_mask(out, y, mask)
+
+    def _cloth_relative_l2_with_mask(
+        self,
+        out: torch.Tensor,
+        y: torch.Tensor,
+        mask: torch.Tensor,
+    ) -> torch.Tensor:
+        cloth_weight = mask.unsqueeze(-1).to(dtype=out.dtype)
+        num_examples = out.size(0)
+        diff_norms = torch.norm(((out - y) * cloth_weight).reshape(num_examples, -1), 2, 1)
+        y_norms = torch.norm((y * cloth_weight).reshape(num_examples, -1), 2, 1)
+        return torch.sum(diff_norms / y_norms)
+
     def vali(self):
-        myloss = L2Loss(size_average=False)
         self.model.eval()
         rel_err = 0.0
         with torch.no_grad():
             for batch in self.test_loader:
                 pos, fx, _, y = self._move_batch(batch)
                 out = self._forward(pos, fx)
-                rel_err += myloss(out, y).item()
+                rel_err += self._cloth_relative_l2(out, y, fx).item()
         return rel_err / max(len(self.test_loader.dataset), 1)
 
     def load_pretrained_with_filter(self, model, pretrained_path, exclude_layers=None, map_location="cpu"):
@@ -100,7 +136,6 @@ class Exp_IPC(Exp_Basic):
 
         optimizer = self._build_optimizer()
         scheduler = self._build_scheduler(optimizer)
-        myloss = L2Loss(size_average=False)
         train_loss_list = []
         test_loss_list = []
 
@@ -111,7 +146,7 @@ class Exp_IPC(Exp_Basic):
             for batch in self.train_loader:
                 pos, fx, _, y = self._move_batch(batch)
                 out = self._forward(pos, fx)
-                loss = myloss(out, y)
+                loss = self._cloth_relative_l2(out, y, fx)
 
                 train_loss += loss.item()
                 optimizer.zero_grad()
@@ -162,46 +197,95 @@ class Exp_IPC(Exp_Basic):
 
     def test(self):
         self._load_checkpoint()
-        self._evaluate_loader(self.test_loader, "test sampled")
+        self._evaluate_loader(self.test_loader, "test sampled", save_outputs=False)
 
     def test_full_mesh(self):
         self._load_checkpoint()
-        self._evaluate_loader(self.test_loader_full, "test full mesh")
+        self._evaluate_loader(self.test_loader_full, "test full mesh", save_outputs=True)
 
     def _load_checkpoint(self):
         checkpoint_path = os.path.join("./checkpoints", self.args.save_name + ".pt")
         self.model.load_state_dict(torch.load(checkpoint_path, map_location=self.device))
 
-    def _evaluate_loader(self, loader, label):
+    def _evaluate_loader(self, loader, label, save_outputs=False):
         self.model.eval()
-        os.makedirs(os.path.join("./results", self.args.save_name), exist_ok=True)
+        result_dir = os.path.join("./results", self.args.save_name)
+        os.makedirs(result_dir, exist_ok=True)
+        output_dir = None
+        frame_ids = None
+        sample_offset = 0
+        if save_outputs:
+            output_dir = os.path.join(result_dir, "test_full_mesh_outputs")
+            os.makedirs(output_dir, exist_ok=True)
+            frame_ids = getattr(loader.dataset, "frame_ids", None)
+            if frame_ids is None:
+                raise RuntimeError("IPC full mesh output saving requires loader.dataset.frame_ids.")
 
         rel_err = 0.0
+        velocity_rel_err = 0.0
         rel_err_split = None
         rel_err_split_max = None
         mse = 0.0
         mae = 0.0
-        myloss = L2Loss(size_average=False)
 
         with torch.no_grad():
             for batch_id, batch in enumerate(loader, start=1):
                 pos, fx, _, y = self._move_batch(batch)
                 out = self._forward(pos, fx)
 
-                rel_err += myloss(out, y).item()
-                mse += (out - y).pow(2).mean(dim=1).mean(dim=1).sum().item()
-                mae += torch.abs(out - y).mean(dim=1).mean(dim=1).sum().item()
+                mask = self._cloth_mask(fx)
+                if out.shape[:2] != mask.shape:
+                    raise RuntimeError(
+                        f"IPC output/mask shape mismatch: out={tuple(out.shape)}, mask={tuple(mask.shape)}"
+                    )
+                cloth_counts = self._require_cloth_points(mask).to(dtype=out.dtype)
+                cloth_weight = mask.unsqueeze(-1).to(dtype=out.dtype)
+
+                diff = out - y
+                input_velocity = fx[..., 3:6]
+                pred_velocity = input_velocity + out
+                true_velocity = input_velocity + y
+                rel_err += self._cloth_relative_l2_with_mask(out, y, mask).item()
+                velocity_rel_err += self._cloth_relative_l2_with_mask(pred_velocity, true_velocity, mask).item()
+                mse += (
+                    diff.pow(2).mul(cloth_weight).sum(dim=(1, 2))
+                    / (cloth_counts * out.size(-1))
+                ).sum().item()
+                mae += (
+                    torch.abs(diff).mul(cloth_weight).sum(dim=(1, 2))
+                    / (cloth_counts * out.size(-1))
+                ).sum().item()
 
                 denom = torch.clamp(torch.abs(y), min=1e-12)
-                split = torch.mean(torch.abs(out - y) / denom, dim=1).sum(dim=0)
-                split_max = torch.max(torch.abs(out - y) / denom, dim=1)[0].sum(dim=0)
+                point_rel_err = torch.abs(diff) / denom
+                split = (
+                    point_rel_err.mul(cloth_weight).sum(dim=1)
+                    / cloth_counts.unsqueeze(-1)
+                ).sum(dim=0)
+                split_max = point_rel_err.masked_fill(~mask.unsqueeze(-1), -float("inf")).max(dim=1)[0].sum(dim=0)
                 rel_err_split = split if rel_err_split is None else rel_err_split + split
                 rel_err_split_max = split_max if rel_err_split_max is None else rel_err_split_max + split_max
+
+                if save_outputs:
+                    self._save_full_mesh_outputs(
+                        output_dir,
+                        frame_ids,
+                        sample_offset,
+                        pos,
+                        fx,
+                        y,
+                        out,
+                        pred_velocity,
+                        true_velocity,
+                        mask,
+                    )
+                    sample_offset += out.size(0)
 
                 self._maybe_visualize(pos, y, out, batch_id)
 
         total = max(len(loader.dataset), 1)
         rel_err /= total
+        velocity_rel_err /= total
         mse /= total
         mae /= total
         if rel_err_split is None:
@@ -216,6 +300,87 @@ class Exp_IPC(Exp_Basic):
         print(f"{label} mae:{mae}")
         print(f"{label} rel_err split:{rel_err_split}")
         print(f"{label} rel_err split max:{rel_err_split_max}")
+        print(f"{label} velocity rel_err:{velocity_rel_err}")
+
+        if save_outputs:
+            self._save_full_mesh_metrics(
+                result_dir,
+                rel_err,
+                mse,
+                mae,
+                rel_err_split,
+                rel_err_split_max,
+                velocity_rel_err,
+            )
+
+    def _save_full_mesh_outputs(
+        self,
+        output_dir,
+        frame_ids,
+        sample_offset,
+        pos,
+        fx,
+        y,
+        out,
+        pred_velocity,
+        true_velocity,
+        mask,
+    ):
+        batch_size = pos.size(0)
+        if sample_offset + batch_size > len(frame_ids):
+            raise RuntimeError(
+                "IPC full mesh frame_ids shorter than evaluated batch order: "
+                f"offset={sample_offset}, batch={batch_size}, frame_ids={len(frame_ids)}"
+            )
+
+        pos_np = pos.detach().cpu().numpy()
+        velocity_np = fx[..., 3:6].detach().cpu().numpy()
+        pred_accel_np = out.detach().cpu().numpy()
+        true_accel_np = y.detach().cpu().numpy()
+        pred_velocity_np = pred_velocity.detach().cpu().numpy()
+        true_velocity_np = true_velocity.detach().cpu().numpy()
+        mask_np = mask.detach().cpu().numpy()
+
+        for batch_index in range(batch_size):
+            frame_id = int(frame_ids[sample_offset + batch_index])
+            point_indices = np.flatnonzero(mask_np[batch_index])
+            np.savez_compressed(
+                os.path.join(output_dir, f"frame_{frame_id}.npz"),
+                frame_id=np.array(frame_id, dtype=np.int64),
+                pos=pos_np[batch_index, point_indices],
+                input_velocity=velocity_np[batch_index, point_indices],
+                pred_accel=pred_accel_np[batch_index, point_indices],
+                true_accel=true_accel_np[batch_index, point_indices],
+                pred_velocity=pred_velocity_np[batch_index, point_indices],
+                true_velocity=true_velocity_np[batch_index, point_indices],
+                point_indices=point_indices.astype(np.int64, copy=False),
+            )
+
+    def _save_full_mesh_metrics(
+        self,
+        result_dir,
+        rel_err,
+        mse,
+        mae,
+        rel_err_split,
+        rel_err_split_max,
+        velocity_rel_err,
+    ):
+        metrics = {
+            "acceleration": {
+                "rel_err": float(rel_err),
+                "mse": float(mse),
+                "mae": float(mae),
+                "rel_err_split": self._tensor_to_float_list(rel_err_split),
+                "rel_err_split_max": self._tensor_to_float_list(rel_err_split_max),
+            },
+            "velocity_rel_err": float(velocity_rel_err),
+        }
+        with open(os.path.join(result_dir, "test_full_mesh_metrics.json"), "w", encoding="utf-8") as fp:
+            json.dump(metrics, fp, indent=2)
+
+    def _tensor_to_float_list(self, value):
+        return [float(item) for item in value.detach().cpu().reshape(-1).tolist()]
 
     def _maybe_visualize(self, pos, y, out, batch_id):
         if self.args.vis_num <= 0 or batch_id >= self.args.vis_num:
