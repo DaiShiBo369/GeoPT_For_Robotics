@@ -12,6 +12,16 @@ class Exp_IPC(Exp_Basic):
         super(Exp_IPC, self).__init__(args)
         self._visual = None
         self._visual_import_failed = False
+        self.target_mean = None
+        self.target_std = None
+        if bool(args.normalize):
+            stats = self.dataset.get_cloth_target_stats()
+            self.target_mean = torch.as_tensor(stats["mean"], device=self.device, dtype=torch.float32).view(1, 1, -1)
+            self.target_std = torch.as_tensor(stats["std"], device=self.device, dtype=torch.float32).view(1, 1, -1)
+            print(
+                "IPC target normalization enabled. "
+                f"mean={stats['mean'].tolist()} std={stats['std'].tolist()} count={stats['count']}"
+            )
 
     def _move_batch(self, batch):
         pos, fx, cond, y = batch
@@ -24,6 +34,16 @@ class Exp_IPC(Exp_Basic):
 
     def _forward(self, pos, fx):
         return self.model(pos, fx)
+
+    def _decode_output(self, out: torch.Tensor) -> torch.Tensor:
+        if self.target_mean is None or self.target_std is None:
+            return out
+        return out * self.target_std + self.target_mean
+
+    def _encode_target(self, y: torch.Tensor) -> torch.Tensor:
+        if self.target_mean is None or self.target_std is None:
+            return y
+        return (y - self.target_mean) / self.target_std
 
     def _cloth_mask(self, fx: torch.Tensor) -> torch.Tensor:
         if fx.ndim != 3 or fx.size(-1) <= 9:
@@ -59,8 +79,31 @@ class Exp_IPC(Exp_Basic):
         cloth_weight = mask.unsqueeze(-1).to(dtype=out.dtype)
         num_examples = out.size(0)
         diff_norms = torch.norm(((out - y) * cloth_weight).reshape(num_examples, -1), 2, 1)
-        y_norms = torch.norm((y * cloth_weight).reshape(num_examples, -1), 2, 1)
+        y_norms = torch.clamp(torch.norm((y * cloth_weight).reshape(num_examples, -1), 2, 1), min=1.0e-12)
         return torch.sum(diff_norms / y_norms)
+
+    def _cloth_masked_mse(self, out: torch.Tensor, y: torch.Tensor, fx: torch.Tensor) -> torch.Tensor:
+        if out.shape != y.shape:
+            raise RuntimeError(f"IPC prediction/target shape mismatch: out={tuple(out.shape)}, y={tuple(y.shape)}")
+
+        mask = self._cloth_mask(fx)
+        if out.shape[:2] != mask.shape:
+            raise RuntimeError(f"IPC output/mask shape mismatch: out={tuple(out.shape)}, mask={tuple(mask.shape)}")
+        return self._cloth_masked_mse_with_mask(out, y, mask)
+
+    def _cloth_masked_mse_with_mask(
+        self,
+        out: torch.Tensor,
+        y: torch.Tensor,
+        mask: torch.Tensor,
+    ) -> torch.Tensor:
+        cloth_counts = self._require_cloth_points(mask).to(dtype=out.dtype)
+        cloth_weight = mask.unsqueeze(-1).to(dtype=out.dtype)
+        squared_error = (out - y).pow(2).mul(cloth_weight).sum(dim=(1, 2))
+        return torch.mean(squared_error / (cloth_counts * out.size(-1)))
+
+    def _training_loss(self, out: torch.Tensor, y: torch.Tensor, fx: torch.Tensor) -> torch.Tensor:
+        return self._cloth_masked_mse(out, self._encode_target(y), fx)
 
     def vali(self):
         self.model.eval()
@@ -68,7 +111,7 @@ class Exp_IPC(Exp_Basic):
         with torch.no_grad():
             for batch in self.test_loader:
                 pos, fx, _, y = self._move_batch(batch)
-                out = self._forward(pos, fx)
+                out = self._decode_output(self._forward(pos, fx))
                 rel_err += self._cloth_relative_l2(out, y, fx).item()
         return rel_err / max(len(self.test_loader.dataset), 1)
 
@@ -136,19 +179,23 @@ class Exp_IPC(Exp_Basic):
 
         optimizer = self._build_optimizer()
         scheduler = self._build_scheduler(optimizer)
-        train_loss_list = []
-        test_loss_list = []
+        train_norm_mse_list = []
+        train_rel_err_list = []
+        val_rel_err_list = []
 
         for ep in range(self.args.epochs):
             self.model.train()
-            train_loss = 0.0
+            train_norm_mse = 0.0
+            train_rel_err = 0.0
 
             for batch in self.train_loader:
                 pos, fx, _, y = self._move_batch(batch)
                 out = self._forward(pos, fx)
-                loss = self._cloth_relative_l2(out, y, fx)
+                loss = self._training_loss(out, y, fx)
 
-                train_loss += loss.item()
+                train_norm_mse += loss.item() * out.size(0)
+                with torch.no_grad():
+                    train_rel_err += self._cloth_relative_l2(self._decode_output(out.detach()), y, fx).item()
                 optimizer.zero_grad()
                 loss.backward()
 
@@ -162,37 +209,53 @@ class Exp_IPC(Exp_Basic):
             if self.args.scheduler in ("CosineAnnealingLR", "StepLR"):
                 scheduler.step()
 
-            train_loss /= max(len(self.train_loader.dataset), 1)
-            print("Epoch {} Train loss : {:.5f}".format(ep, train_loss))
-            train_loss_list.append(train_loss)
+            total_train = max(len(self.train_loader.dataset), 1)
+            train_norm_mse /= total_train
+            train_rel_err /= total_train
+            print("Epoch {} Train norm_mse : {:.5f}".format(ep, train_norm_mse))
+            print("Epoch {} Train rel_err : {:.5f}".format(ep, train_rel_err))
+            train_norm_mse_list.append(train_norm_mse)
+            train_rel_err_list.append(train_rel_err)
 
-            rel_err = self.vali()
-            print("rel_err:{}".format(rel_err))
-            test_loss_list.append(rel_err)
+            val_rel_err = self.vali()
+            print("Epoch {} Val rel_err : {:.5f}".format(ep, val_rel_err))
+            val_rel_err_list.append(val_rel_err)
 
             if ep % 100 == 0:
                 self._save_model()
             if ep % 10 == 0:
-                self._save_logs(train_loss_list, test_loss_list)
+                self._save_logs(train_norm_mse_list, train_rel_err_list, val_rel_err_list)
 
         self._save_model(final=True)
-        self._save_logs(train_loss_list, test_loss_list, final=True)
+        self._save_logs(train_norm_mse_list, train_rel_err_list, val_rel_err_list, final=True)
 
     def _save_model(self, final=False):
         os.makedirs("./checkpoints", exist_ok=True)
         print("final save models" if final else "save models")
         torch.save(self.model.state_dict(), os.path.join("./checkpoints", self.args.save_name + ".pt"))
 
-    def _save_logs(self, train_loss_list, test_loss_list, final=False):
+    def _save_logs(self, train_norm_mse_list, train_rel_err_list, val_rel_err_list, final=False):
         os.makedirs("./training_logs", exist_ok=True)
         print("final training logs" if final else "save logs")
         np.save(
             os.path.join("./training_logs", self.args.save_name + "_train_loss.npy"),
-            np.array(train_loss_list),
+            np.array(train_norm_mse_list),
         )
         np.save(
             os.path.join("./training_logs", self.args.save_name + "_test_loss.npy"),
-            np.array(test_loss_list),
+            np.array(val_rel_err_list),
+        )
+        np.save(
+            os.path.join("./training_logs", self.args.save_name + "_train_norm_mse.npy"),
+            np.array(train_norm_mse_list),
+        )
+        np.save(
+            os.path.join("./training_logs", self.args.save_name + "_train_relerr.npy"),
+            np.array(train_rel_err_list),
+        )
+        np.save(
+            os.path.join("./training_logs", self.args.save_name + "_val_relerr.npy"),
+            np.array(val_rel_err_list),
         )
 
     def test(self):
@@ -231,7 +294,7 @@ class Exp_IPC(Exp_Basic):
         with torch.no_grad():
             for batch_id, batch in enumerate(loader, start=1):
                 pos, fx, _, y = self._move_batch(batch)
-                out = self._forward(pos, fx)
+                out = self._decode_output(self._forward(pos, fx))
 
                 mask = self._cloth_mask(fx)
                 if out.shape[:2] != mask.shape:

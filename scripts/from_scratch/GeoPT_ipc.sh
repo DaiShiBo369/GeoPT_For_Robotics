@@ -32,6 +32,7 @@
   --ntest 29 \
   --epochs 20 \
   --eval 0 \
+  --normalize 1 \
   --vis_num 0 \
   --finetune 0 \
   --save_name ipc_geopt_from_scratch

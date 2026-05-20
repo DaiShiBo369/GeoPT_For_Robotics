@@ -39,6 +39,7 @@ COMMON_ARGS=(
   --ntest 29
   --epochs 500
   --eval 0
+  --normalize 1
   --vis_num 0
 )
 

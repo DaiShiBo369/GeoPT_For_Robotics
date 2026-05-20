@@ -21,6 +21,7 @@
   --ntrain 180 \
   --ntest 29 \
   --epochs 20 \
+  --normalize 1 \
   --finetune 1 \
   --finetune_name GeoPT_8layers \
   --save_name ipc_geopt_finetune

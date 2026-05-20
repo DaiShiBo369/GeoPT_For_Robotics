@@ -71,9 +71,8 @@ class IPC(object):
         self.ntest = int(args.ntest)
         self.num_points = int(args.num_points)
         self.normalize = bool(args.normalize)
+        self._cloth_target_stats = None
 
-        if self.normalize:
-            raise NotImplementedError("IPC loader does not currently support --normalize.")
         if not self.data_path.is_dir():
             raise RuntimeError(f"IPC data_path does not exist: {self.data_path}")
 
@@ -161,3 +160,37 @@ class IPC(object):
         first_id = self.frame_ids[0]
         x = np.load(self.data_path / f"x_{first_id:06d}.npy", mmap_mode="r")
         return int(x.shape[0])
+
+    def get_cloth_target_stats(self):
+        if self._cloth_target_stats is not None:
+            return self._cloth_target_stats
+
+        target_sum = np.zeros(3, dtype=np.float64)
+        target_sq_sum = np.zeros(3, dtype=np.float64)
+        cloth_points = 0
+
+        for frame_id in self.train_ids:
+            x = np.load(self.data_path / f"x_{frame_id:06d}.npy", mmap_mode="r")
+            y = np.load(self.data_path / f"y_{frame_id:06d}.npy", mmap_mode="r")
+            cloth_mask = x[:, 9] > 0.5
+            cloth_y = np.asarray(y[cloth_mask], dtype=np.float64)
+            if cloth_y.size == 0:
+                raise RuntimeError(f"Frame {frame_id:06d} has no cloth targets for normalization.")
+
+            target_sum += cloth_y.sum(axis=0)
+            target_sq_sum += np.square(cloth_y).sum(axis=0)
+            cloth_points += int(cloth_y.shape[0])
+
+        if cloth_points <= 0:
+            raise RuntimeError("IPC normalization requires at least one cloth target point.")
+
+        mean = target_sum / cloth_points
+        variance = np.maximum(target_sq_sum / cloth_points - np.square(mean), 0.0)
+        std = np.sqrt(variance)
+
+        self._cloth_target_stats = {
+            "mean": mean.astype(np.float32),
+            "std": np.maximum(std, 1.0e-8).astype(np.float32),
+            "count": cloth_points,
+        }
+        return self._cloth_target_stats
