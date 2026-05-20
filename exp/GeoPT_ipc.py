@@ -82,6 +82,24 @@ class Exp_IPC(Exp_Basic):
         y_norms = torch.clamp(torch.norm((y * cloth_weight).reshape(num_examples, -1), 2, 1), min=1.0e-12)
         return torch.sum(diff_norms / y_norms)
 
+    def _velocity_from_accel(self, accel: torch.Tensor, fx: torch.Tensor) -> torch.Tensor:
+        if fx.ndim != 3 or fx.size(-1) < 6:
+            raise RuntimeError(f"IPC fx must have shape [B, N, >=6], got {tuple(fx.shape)}")
+        return fx[..., 3:6] + accel
+
+    def _cloth_velocity_relative_l2(self, out: torch.Tensor, y: torch.Tensor, fx: torch.Tensor) -> torch.Tensor:
+        if out.shape != y.shape:
+            raise RuntimeError(f"IPC prediction/target shape mismatch: out={tuple(out.shape)}, y={tuple(y.shape)}")
+
+        mask = self._cloth_mask(fx)
+        if out.shape[:2] != mask.shape:
+            raise RuntimeError(f"IPC output/mask shape mismatch: out={tuple(out.shape)}, mask={tuple(mask.shape)}")
+        self._require_cloth_points(mask)
+
+        pred_velocity = self._velocity_from_accel(out, fx)
+        true_velocity = self._velocity_from_accel(y, fx)
+        return self._cloth_relative_l2_with_mask(pred_velocity, true_velocity, mask)
+
     def _cloth_masked_mse(self, out: torch.Tensor, y: torch.Tensor, fx: torch.Tensor) -> torch.Tensor:
         if out.shape != y.shape:
             raise RuntimeError(f"IPC prediction/target shape mismatch: out={tuple(out.shape)}, y={tuple(y.shape)}")
@@ -107,13 +125,16 @@ class Exp_IPC(Exp_Basic):
 
     def vali(self):
         self.model.eval()
-        rel_err = 0.0
+        accel_rel_err = 0.0
+        velocity_rel_err = 0.0
         with torch.no_grad():
             for batch in self.test_loader:
                 pos, fx, _, y = self._move_batch(batch)
                 out = self._decode_output(self._forward(pos, fx))
-                rel_err += self._cloth_relative_l2(out, y, fx).item()
-        return rel_err / max(len(self.test_loader.dataset), 1)
+                accel_rel_err += self._cloth_relative_l2(out, y, fx).item()
+                velocity_rel_err += self._cloth_velocity_relative_l2(out, y, fx).item()
+        total = max(len(self.test_loader.dataset), 1)
+        return accel_rel_err / total, velocity_rel_err / total
 
     def load_pretrained_with_filter(self, model, pretrained_path, exclude_layers=None, map_location="cpu"):
         if exclude_layers is None:
@@ -180,13 +201,16 @@ class Exp_IPC(Exp_Basic):
         optimizer = self._build_optimizer()
         scheduler = self._build_scheduler(optimizer)
         train_norm_mse_list = []
-        train_rel_err_list = []
-        val_rel_err_list = []
+        train_accel_rel_err_list = []
+        train_velocity_rel_err_list = []
+        val_accel_rel_err_list = []
+        val_velocity_rel_err_list = []
 
         for ep in range(self.args.epochs):
             self.model.train()
             train_norm_mse = 0.0
-            train_rel_err = 0.0
+            train_accel_rel_err = 0.0
+            train_velocity_rel_err = 0.0
 
             for batch in self.train_loader:
                 pos, fx, _, y = self._move_batch(batch)
@@ -195,7 +219,9 @@ class Exp_IPC(Exp_Basic):
 
                 train_norm_mse += loss.item() * out.size(0)
                 with torch.no_grad():
-                    train_rel_err += self._cloth_relative_l2(self._decode_output(out.detach()), y, fx).item()
+                    accel_out = self._decode_output(out.detach())
+                    train_accel_rel_err += self._cloth_relative_l2(accel_out, y, fx).item()
+                    train_velocity_rel_err += self._cloth_velocity_relative_l2(accel_out, y, fx).item()
                 optimizer.zero_grad()
                 loss.backward()
 
@@ -211,30 +237,56 @@ class Exp_IPC(Exp_Basic):
 
             total_train = max(len(self.train_loader.dataset), 1)
             train_norm_mse /= total_train
-            train_rel_err /= total_train
+            train_accel_rel_err /= total_train
+            train_velocity_rel_err /= total_train
             print("Epoch {} Train norm_mse : {:.5f}".format(ep, train_norm_mse))
-            print("Epoch {} Train rel_err : {:.5f}".format(ep, train_rel_err))
+            print("Epoch {} Train accel_rel_err : {:.5f}".format(ep, train_accel_rel_err))
+            print("Epoch {} Train velocity_rel_err : {:.5f}".format(ep, train_velocity_rel_err))
             train_norm_mse_list.append(train_norm_mse)
-            train_rel_err_list.append(train_rel_err)
+            train_accel_rel_err_list.append(train_accel_rel_err)
+            train_velocity_rel_err_list.append(train_velocity_rel_err)
 
-            val_rel_err = self.vali()
-            print("Epoch {} Val rel_err : {:.5f}".format(ep, val_rel_err))
-            val_rel_err_list.append(val_rel_err)
+            val_accel_rel_err, val_velocity_rel_err = self.vali()
+            print("Epoch {} Val accel_rel_err : {:.5f}".format(ep, val_accel_rel_err))
+            print("Epoch {} Val velocity_rel_err : {:.5f}".format(ep, val_velocity_rel_err))
+            val_accel_rel_err_list.append(val_accel_rel_err)
+            val_velocity_rel_err_list.append(val_velocity_rel_err)
 
             if ep % 100 == 0:
                 self._save_model()
             if ep % 10 == 0:
-                self._save_logs(train_norm_mse_list, train_rel_err_list, val_rel_err_list)
+                self._save_logs(
+                    train_norm_mse_list,
+                    train_accel_rel_err_list,
+                    train_velocity_rel_err_list,
+                    val_accel_rel_err_list,
+                    val_velocity_rel_err_list,
+                )
 
         self._save_model(final=True)
-        self._save_logs(train_norm_mse_list, train_rel_err_list, val_rel_err_list, final=True)
+        self._save_logs(
+            train_norm_mse_list,
+            train_accel_rel_err_list,
+            train_velocity_rel_err_list,
+            val_accel_rel_err_list,
+            val_velocity_rel_err_list,
+            final=True,
+        )
 
     def _save_model(self, final=False):
         os.makedirs("./checkpoints", exist_ok=True)
         print("final save models" if final else "save models")
         torch.save(self.model.state_dict(), os.path.join("./checkpoints", self.args.save_name + ".pt"))
 
-    def _save_logs(self, train_norm_mse_list, train_rel_err_list, val_rel_err_list, final=False):
+    def _save_logs(
+        self,
+        train_norm_mse_list,
+        train_accel_rel_err_list,
+        train_velocity_rel_err_list,
+        val_accel_rel_err_list,
+        val_velocity_rel_err_list,
+        final=False,
+    ):
         os.makedirs("./training_logs", exist_ok=True)
         print("final training logs" if final else "save logs")
         np.save(
@@ -243,7 +295,7 @@ class Exp_IPC(Exp_Basic):
         )
         np.save(
             os.path.join("./training_logs", self.args.save_name + "_test_loss.npy"),
-            np.array(val_rel_err_list),
+            np.array(val_accel_rel_err_list),
         )
         np.save(
             os.path.join("./training_logs", self.args.save_name + "_train_norm_mse.npy"),
@@ -251,11 +303,27 @@ class Exp_IPC(Exp_Basic):
         )
         np.save(
             os.path.join("./training_logs", self.args.save_name + "_train_relerr.npy"),
-            np.array(train_rel_err_list),
+            np.array(train_accel_rel_err_list),
         )
         np.save(
             os.path.join("./training_logs", self.args.save_name + "_val_relerr.npy"),
-            np.array(val_rel_err_list),
+            np.array(val_accel_rel_err_list),
+        )
+        np.save(
+            os.path.join("./training_logs", self.args.save_name + "_train_accel_relerr.npy"),
+            np.array(train_accel_rel_err_list),
+        )
+        np.save(
+            os.path.join("./training_logs", self.args.save_name + "_train_velocity_relerr.npy"),
+            np.array(train_velocity_rel_err_list),
+        )
+        np.save(
+            os.path.join("./training_logs", self.args.save_name + "_val_accel_relerr.npy"),
+            np.array(val_accel_rel_err_list),
+        )
+        np.save(
+            os.path.join("./training_logs", self.args.save_name + "_val_velocity_relerr.npy"),
+            np.array(val_velocity_rel_err_list),
         )
 
     def test(self):
