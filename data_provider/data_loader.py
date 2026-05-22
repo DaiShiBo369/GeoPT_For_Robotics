@@ -21,6 +21,7 @@ class IPCFrameDataset(Dataset):
         frame_id = self.frame_ids[index]
         x = np.load(self.data_path / f"x_{frame_id:06d}.npy")
         y = np.load(self.data_path / f"y_{frame_id:06d}.npy")
+        point_idx = np.arange(x.shape[0], dtype=np.int64)
 
         if x.ndim != 2 or x.shape[-1] != 11:
             raise RuntimeError(
@@ -59,6 +60,7 @@ class IPCFrameDataset(Dataset):
             torch.from_numpy(fx),
             torch.from_numpy(cond),
             torch.from_numpy(y),
+            torch.from_numpy(np.ascontiguousarray(point_idx, dtype=np.int64)),
         )
 
 

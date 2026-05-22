@@ -53,6 +53,15 @@ parser.add_argument('--slice_num', type=int, default=32, help='number of physica
 
 ## eval
 parser.add_argument('--eval', type=int, default=0, help='evaluation or not')
+parser.add_argument(
+    '--test_full_mesh',
+    '--test-full-mesh',
+    dest='test_full_mesh',
+    type=int,
+    choices=[0, 1],
+    default=1,
+    help='test() uses full mesh loader if 1, sampled loader if 0',
+)
 parser.add_argument('--save_name', type=str, default='Transolver_check', help='name of folders')
 parser.add_argument('--vis_num', type=int, default=10, help='number of visualization cases')
 parser.add_argument('--vis_bound', type=int, nargs='+', default=None, help='size of region for visualization, in list')
@@ -77,11 +86,9 @@ def main():
 
     if eval:
         exp.test()
-        exp.test_full_mesh()
     else:
         exp.train()
         exp.test()
-        exp.test_full_mesh()
 
 if __name__ == "__main__":
     main()
