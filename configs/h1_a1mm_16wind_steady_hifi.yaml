@@ -1,0 +1,92 @@
+workspace_root: /essfs10/daishibo/workspaces/geopt-for-robotics
+run_root: /essfs10/daishibo/data/geopt_robotics_runs/h1_a1mm_16wind_steady_hifi_v3
+geometry:
+  source: /essfs10/daishibo/data/watertight_repair_runs/Unitree_H1/watertight_alpha_wrap_a1mm_o0p25mm.obj
+  production_surface: assets/h1_a1mm_largest.obj
+  expected_main_faces: 2801628
+  max_fragment_area_fraction: 1.0e-5
+openfoam:
+  root: /essfs10/daishibo/tools/openfoam2412-conda
+  reference_case: /essfs10/daishibo/data/humanoid_openfoam_runs/20260715_h1_cgal_alpha_wrap_a1mm_sst_v1/case
+  density_kg_m3: 1.225
+  nu_m2_s: 1.5e-5
+  turbulence_intensity: 0.01
+  turbulence_length_scale_m: 0.133
+  ranks: 32
+  min_iterations: 1000
+  max_iterations: 4000
+  chunk_iterations: 250
+  force_cv_limit: 0.0025
+  continuity_limit: 1.0e-5
+steady_hifi:
+  reference_length_m: 1.90522
+  production_mesh_level: medium
+  require_grid_acceptance: true
+  domain:
+    upstream_lengths: 5.0
+    downstream_lengths: 10.0
+    lateral_lengths: 5.0
+    vertical_lengths: 5.0
+  ground:
+    enabled: false
+    velocity_m_s: [0.0, 0.0, 0.0]
+  layers:
+    design_speed_m_s: 8.0
+    target_y_plus: 1.0
+    count: 20
+    expansion_ratio: 1.2
+    minimum_area_coverage: 0.90
+  convergence:
+    force_window: 200
+    force_slope_limit: 0.001
+  cfd_acceptance:
+    mass_imbalance_relative: 5.0e-4
+    mean_y_plus_max: 2.0
+    max_y_plus_max: 5.0
+  grid_acceptance:
+    drag_relative: 0.03
+    pressure_relative_l2: 0.03
+    wake_velocity_relative_l2: 0.05
+dataset:
+  seed: 20260715
+  volume_points: 120000
+  surface_points: 120000
+  train_points: 30000
+  body_box_margin_m: 0.5
+  wake_length_m: 3.0
+model:
+  geopt_root: /essfs10/daishibo/code/GeoPT
+  pretrained: /essfs10/daishibo/code/GeoPT/checkpoints/GeoPT_8layers.pt
+  pretrained_sha256: c0b1b9c4e5d533dbc249190d3d1fbe8e6b066b36d325cf4377cc0d613c02d1c2
+  hidden: 256
+  heads: 8
+  layers: 8
+  slices: 32
+  mlp_ratio: 2
+  epochs: 200
+  batch_size: 1
+  learning_rate: 0.001
+  weight_decay: 1.0e-4
+  patience: 30
+  seeds: [17, 29, 43]
+winds:
+  # H1 body-forward is +x. Angles describe where wind comes from.
+  train:
+    - [2.0, -20.0]
+    - [2.0, 0.0]
+    - [2.0, 20.0]
+    - [4.0, -20.0]
+    - [4.0, 20.0]
+    - [6.0, -20.0]
+    - [6.0, 20.0]
+    - [8.0, -20.0]
+    - [8.0, 0.0]
+    - [8.0, 20.0]
+  validation:
+    - [4.0, 0.0]
+    - [6.0, 0.0]
+  test:
+    - [3.0, -10.0]
+    - [3.0, 10.0]
+    - [7.0, -10.0]
+    - [7.0, 10.0]

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+CONFIG="${GEOPT_ROBOTICS_CONFIG:-$ROOT/configs/h1_a1mm_16wind.yaml}"
+exec /Node10_nvme/iat2/miniconda3/envs/direct3d/bin/python -m geopt_robotics.cli \
+    --config "$CONFIG" "$@"

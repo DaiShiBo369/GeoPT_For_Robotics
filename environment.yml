@@ -1,0 +1,18 @@
+name: geopt-robotics
+channels:
+  - pytorch
+  - conda-forge
+dependencies:
+  - python=3.10
+  - numpy=1.26
+  - scipy=1.11
+  - pyyaml=6
+  - trimesh>=4.4
+  - pyvista>=0.44
+  - matplotlib>=3.8
+  - pytest>=8
+  - pip
+  - pytorch>=2.1
+  - pip:
+      - timm>=1.0
+      - -e .
