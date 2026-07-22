@@ -15,7 +15,8 @@
 3. 将 GeoPT 预训练 Transolver 迁移到机器人四通道体流场 `[Ux, Uy, Uz, p]`；
 4. 在四个未见风况上得到约 17%--20% 的速度相对 L2；
 5. 生成 OpenFOAM、GeoPT、二维误差图和三维误差图；
-6. 完成同架构随机初始化实验，定量分离预训练权重和网络结构的作用。
+6. 完成同架构随机初始化实验，定量分离预训练权重和网络结构的作用；
+7. 完成 H1 跑步周期剩余 4 个姿态 CFD，当前 H1 为 10/10 姿态完成。
 
 当前结果支持的结论是：**GeoPT 微调模型可以在固定 H1 几何上预测未见风速和偏航角的主要速度场，并显著缩短推理时间；相对于同架构随机初始化，预训练使测试四通道综合误差降低 7.05%。** 该收益主要来自验证误差和压力误差，速度指标并非全面领先。
 
@@ -30,6 +31,7 @@
 | 本周 | GeoPT 预训练初始化微调与隔离测试 | 已完成 | 主要成果 |
 | 本周 | 二维、三维 error map | 已完成 | 主要成果 |
 | 本周 | 同架构 Transolver 随机初始化对照 | 已完成 | 主要成果 |
+| 本周 | H1 十姿态历史标准 CFD | 10/10 已完成 | 跨姿态研究的数据基础 |
 
 ## 3. 研究问题
 
@@ -192,3 +194,4 @@ U = (-speed*cos(yaw), -speed*sin(yaw), 0)
 - Scratch 启动脚本：`scripts/run_transolver_scratch.sh`
 - Scratch 指标：`metrics/volume/scratch/seed_17.json`
 - Scratch 图表：`figures/volume/scratch/seed_17`
+- H1 十姿态审计：`/essfs10/daishibo/data/humanoid_pose_cfd_runs/20260722_historical_standard_audit_v1/HISTORICAL_STANDARD_REPORT.md`
