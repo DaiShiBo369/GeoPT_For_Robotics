@@ -9,12 +9,15 @@ import numpy as np
 
 
 def _scatter_triplet(points: np.ndarray, truth: np.ndarray, prediction: np.ndarray,
-                     labels: tuple[str, str], title: str, output: Path) -> None:
+                     labels: tuple[str, str], title: str, output: Path,
+                     prediction_name: str) -> None:
     error = np.abs(prediction - truth)
     common_min = float(min(truth.min(), prediction.min()))
     common_max = float(max(truth.max(), prediction.max()))
     figure, axes = plt.subplots(1, 3, figsize=(15, 4.8), constrained_layout=True)
-    for axis, values, name in zip(axes, (truth, prediction, error), ("OpenFOAM", "GeoPT", "Absolute error")):
+    for axis, values, name in zip(
+        axes, (truth, prediction, error), ("OpenFOAM", prediction_name, "Absolute error")
+    ):
         limits = {} if name == "Absolute error" else {"vmin": common_min, "vmax": common_max}
         image = axis.scatter(points[:, 0], points[:, 1], c=values, s=2, rasterized=True, **limits)
         axis.set_title(name)
@@ -29,6 +32,7 @@ def _scatter_triplet(points: np.ndarray, truth: np.ndarray, prediction: np.ndarr
 
 
 def visualize_case(config: dict, task: str, initialization: str, seed: int, case_id: str) -> list[Path]:
+    prediction_name = "GeoPT-pretrained" if initialization == "pretrained" else "Transolver-scratch"
     dataset_path = Path(config["run_root"]) / "dataset" / f"{case_id}.npz"
     prediction_path = Path(config["run_root"]) / "predictions" / task / initialization / f"seed_{seed}/{case_id}.npz"
     with np.load(dataset_path) as data, np.load(prediction_path) as result:
@@ -55,7 +59,8 @@ def visualize_case(config: dict, task: str, initialization: str, seed: int, case
         outputs = []
         for true_values, predicted_values, title, field in channels:
             output = Path(config["run_root"]) / "figures" / task / initialization / f"seed_{seed}/{case_id}_{field}.png"
-            _scatter_triplet(plane, true_values, predicted_values, labels, f"{case_id}: {title}", output)
+            _scatter_triplet(plane, true_values, predicted_values, labels, f"{case_id}: {title}", output,
+                             prediction_name)
             outputs.append(output)
     return outputs
 
@@ -71,6 +76,7 @@ def visualize_all(config: dict) -> list[Path]:
 
 
 def _error_values(config: dict, task: str, initialization: str, seed: int, case_id: str) -> dict:
+    prediction_name = "GeoPT-pretrained" if initialization == "pretrained" else "Transolver-scratch"
     dataset_path = Path(config["run_root"]) / "dataset" / f"{case_id}.npz"
     prediction_path = (Path(config["run_root"]) / "predictions" / task / initialization
                        / f"seed_{seed}/{case_id}.npz")
@@ -87,7 +93,7 @@ def _error_values(config: dict, task: str, initialization: str, seed: int, case_
                 "primary": np.linalg.norm(prediction[selected, :3] - truth[selected, :3], axis=1),
                 "secondary": prediction[selected, 3] - truth[selected, 3],
                 "primary_label": "Velocity vector error (m/s)",
-                "secondary_label": "Pressure error: GeoPT - OpenFOAM (Pa)",
+                "secondary_label": f"Pressure error: {prediction_name} - OpenFOAM (Pa)",
                 "labels": ("x (m)", "y (m)"),
             }
         points = np.asarray(data["surface_points"])
@@ -103,6 +109,7 @@ def _error_values(config: dict, task: str, initialization: str, seed: int, case_
 
 def visualize_error_maps(config: dict, task: str, initialization: str, seed: int,
                          case_id: str | None = None) -> list[Path]:
+    prediction_name = "GeoPT-pretrained" if initialization == "pretrained" else "Transolver-scratch"
     prediction_dir = Path(config["run_root"]) / "predictions" / task / initialization / f"seed_{seed}"
     case_ids = [case_id] if case_id else sorted(path.stem for path in prediction_dir.glob("*.npz"))
     if not case_ids:
@@ -140,7 +147,7 @@ def visualize_error_maps(config: dict, task: str, initialization: str, seed: int
                      bbox={"facecolor": "white", "alpha": 0.8, "edgecolor": "none"})
         figure.colorbar(primary, ax=axes[0], shrink=0.82)
         figure.colorbar(secondary, ax=axes[1], shrink=0.82)
-        figure.suptitle(f"{current}: GeoPT error map (99th-percentile color limits)")
+        figure.suptitle(f"{current}: {prediction_name} error map (99th-percentile color limits)")
         output = (Path(config["run_root"]) / "figures" / task / initialization / f"seed_{seed}"
                   / f"{current}_error_map.png")
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -188,6 +195,7 @@ def _volume_error_3d_data(config: dict, initialization: str, seed: int, case_id:
 
 def visualize_error_maps_3d(config: dict, initialization: str, seed: int,
                             case_id: str | None = None) -> list[Path]:
+    prediction_name = "GeoPT-pretrained" if initialization == "pretrained" else "Transolver-scratch"
     prediction_dir = Path(config["run_root"]) / "predictions/volume" / initialization / f"seed_{seed}"
     case_ids = [case_id] if case_id else sorted(path.stem for path in prediction_dir.glob("*.npz"))
     if not case_ids:
@@ -213,7 +221,7 @@ def visualize_error_maps_3d(config: dict, initialization: str, seed: int,
         panels = (
             (row["velocity_error"], "Velocity vector error (m/s)", "magma",
              (0, max(velocity_limit, 1e-12))),
-            (row["pressure_error"], "Pressure error: GeoPT - OpenFOAM (Pa)", "coolwarm",
+            (row["pressure_error"], f"Pressure error: {prediction_name} - OpenFOAM (Pa)", "coolwarm",
              (-max(pressure_limit, 1e-12), max(pressure_limit, 1e-12))),
         )
         for axis, (values, title, cmap, clim) in zip(axes, panels):
@@ -234,7 +242,7 @@ def visualize_error_maps_3d(config: dict, initialization: str, seed: int,
             axis.set_zlim(lower[2], upper[2])
             axis.set_box_aspect(np.maximum(upper - lower, 1e-6))
             figure.colorbar(image, ax=axis, shrink=0.67, pad=0.08)
-        figure.suptitle(f"{current}: 3D GeoPT error map (gray: H1 surface)", fontsize=16)
+        figure.suptitle(f"{current}: 3D {prediction_name} error map (gray: H1 surface)", fontsize=16)
         output = (Path(config["run_root"]) / "figures/volume" / initialization / f"seed_{seed}"
                   / f"{current}_error_map_3d.png")
         figure.savefig(output, dpi=180)
