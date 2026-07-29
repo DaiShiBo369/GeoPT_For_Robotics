@@ -124,7 +124,15 @@ def export_pose_dataset(config: dict, case_id: str | None = None) -> dict:
         for row in json.loads(manifest_path.read_text(encoding="utf-8"))["cases"]
     } if manifest_path.exists() else {}
     for row in selected:
-        existing[row["case_id"]] = export_pose_case(config, row)
+        prior = existing.get(row["case_id"])
+        prior_path = Path(prior["path"]) if prior and prior.get("path") else None
+        reusable = bool(
+            prior_path and prior_path.is_file()
+            and prior.get("geometry_sha256") == row["cfd_surface_sha256"]
+            and prior.get("volume_points") == int(config["dataset"]["volume_points"])
+            and prior.get("dataset_sha256") == sha256(prior_path)
+        )
+        existing[row["case_id"]] = prior if reusable else export_pose_case(config, row)
     cases = [existing[key] for key in sorted(existing)]
     manifest = {
         "experiment": "H1/G1 20-pose cross-pose generalization",
