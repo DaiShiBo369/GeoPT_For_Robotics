@@ -18,6 +18,7 @@ PYTHON = Path("/Node10_nvme/iat2/miniconda3/envs/direct3d/bin/python")
 SEEDS = (17, 29, 43)
 INITIALIZATIONS = ("pretrained", "scratch")
 STATUS = RUN_ROOT / "experiment_status.json"
+MAX_EXPORT_LOAD = 110.0
 
 
 def now() -> str:
@@ -81,6 +82,14 @@ def dataset_complete() -> bool:
     )
 
 
+def wait_for_cpu_capacity(status: dict) -> None:
+    while os.getloadavg()[0] > MAX_EXPORT_LOAD:
+        status["state"] = "waiting_for_export_cpu"
+        status["load_1m"] = os.getloadavg()[0]
+        write_status(status)
+        time.sleep(60)
+
+
 def available_gpu() -> int | None:
     process = subprocess.run(
         ["nvidia-smi", "--query-gpu=index,memory.free,utilization.gpu", "--format=csv,noheader,nounits"],
@@ -125,6 +134,7 @@ def main() -> int:
             raise RuntimeError(f"Training-ready CFD count is {audit['training_ready_count']}, expected 20")
         run_logged(status, "audit_all_cfd", [str(PYTHON), "scripts/audit_all_cfd_assets.py"])
         if not dataset_complete():
+            wait_for_cpu_capacity(status)
             run_logged(status, "export_pose_dataset", cli("export-pose-dataset"))
 
         for seed in SEEDS:
