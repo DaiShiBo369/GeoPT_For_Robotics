@@ -114,16 +114,17 @@ def plot_pose_convergence(config: dict) -> dict:
     figure, axes = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
     for initialization in INITIALIZATIONS:
         rows_by_seed = list(histories[initialization].values())
-        length = min(len(rows) for rows in rows_by_seed)
+        length = max(len(rows) for rows in rows_by_seed)
         epoch = np.arange(1, length + 1)
-        train = np.asarray([[float(row["train_mse"]) for row in rows[:length]] for rows in rows_by_seed])
-        validation = np.asarray([
-            [float(row["validation_relative_l2"]) for row in rows[:length]] for rows in rows_by_seed
-        ])
+        train = np.full((len(rows_by_seed), length), np.nan)
+        validation = np.full((len(rows_by_seed), length), np.nan)
+        for index, rows in enumerate(rows_by_seed):
+            train[index, :len(rows)] = [float(row["train_mse"]) for row in rows]
+            validation[index, :len(rows)] = [float(row["validation_relative_l2"]) for row in rows]
         for values, axis in ((train, axes[0]), (validation, axes[1])):
             for seed_values in values:
                 axis.plot(epoch, seed_values, color=colors[initialization], alpha=0.12, linewidth=0.7)
-            mean, std = values.mean(0), values.std(0)
+            mean, std = np.nanmean(values, axis=0), np.nanstd(values, axis=0)
             axis.plot(epoch, mean, color=colors[initialization], linewidth=2.0,
                       label=labels[initialization])
             axis.fill_between(epoch, mean - std, mean + std, color=colors[initialization], alpha=0.16)

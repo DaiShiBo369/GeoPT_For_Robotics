@@ -164,14 +164,12 @@ def _volume_error_3d_data(config: dict, initialization: str, seed: int, case_id:
     with np.load(dataset_path) as data, np.load(prediction_path) as result:
         points = np.asarray(data["volume_points"])
         features = np.asarray(data["volume_x"])
+        surface = np.asarray(data["surface_points"])
         prediction = np.asarray(result["prediction"])
         truth = np.asarray(result["target"])
     direction = features[0, 7:10].astype(float)
     direction /= max(np.linalg.norm(direction), 1e-12)
-    surface_bounds = np.asarray([
-        [-0.20983, -0.27985, -0.95458],
-        [0.20593, 0.27595, 0.95064],
-    ])
+    surface_bounds = np.asarray([surface.min(axis=0), surface.max(axis=0)])
     centre = surface_bounds.mean(axis=0)
     length = float(np.ptp(surface_bounds[:, 2]))
     relative = points - centre
@@ -242,7 +240,7 @@ def visualize_error_maps_3d(config: dict, initialization: str, seed: int,
             axis.set_zlim(lower[2], upper[2])
             axis.set_box_aspect(np.maximum(upper - lower, 1e-6))
             figure.colorbar(image, ax=axis, shrink=0.67, pad=0.08)
-        figure.suptitle(f"{current}: 3D {prediction_name} error map (gray: H1 surface)", fontsize=16)
+        figure.suptitle(f"{current}: 3D {prediction_name} error map (gray: robot surface)", fontsize=16)
         output = (Path(config["run_root"]) / "figures/volume" / initialization / f"seed_{seed}"
                   / f"{current}_error_map_3d.png")
         figure.savefig(output, dpi=180)
