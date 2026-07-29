@@ -100,16 +100,26 @@ def _error_values(config: dict, task: str, initialization: str, seed: int, case_
         truth = np.asarray(result["target"])
         if task == "volume":
             points = np.asarray(data["volume_points"])
-            z_mid = np.median(points[:, 2])
-            thickness = max(np.ptp(points[:, 2]) * 0.015, 0.01)
-            selected = np.abs(points[:, 2] - z_mid) <= thickness
+            surface = _case_surface_points(config, case_id)
+            bounds = np.asarray([surface.min(axis=0), surface.max(axis=0)])
+            height = max(float(np.ptp(bounds[:, 2])), 1e-6)
+            thickness = max(float(np.ptp(bounds[:, 1])) * 0.10, 0.02)
+            selected = (
+                (np.abs(points[:, 1] - np.median(surface[:, 1])) <= thickness)
+                & (points[:, 0] >= bounds[0, 0] - 3.0 * height)
+                & (points[:, 0] <= bounds[1, 0] + height)
+                & (points[:, 2] >= bounds[0, 2] - 0.5 * height)
+                & (points[:, 2] <= bounds[1, 2] + 0.5 * height)
+            )
+            if np.count_nonzero(selected) < 100:
+                raise RuntimeError(f"Too few points in the vertical error-map slice for {case_id}")
             return {
-                "points": points[selected][:, :2],
+                "points": points[selected][:, [0, 2]],
                 "primary": np.linalg.norm(prediction[selected, :3] - truth[selected, :3], axis=1),
                 "secondary": prediction[selected, 3] - truth[selected, 3],
                 "primary_label": "Velocity vector error (m/s)",
                 "secondary_label": f"Pressure error: {prediction_name} - OpenFOAM (Pa)",
-                "labels": ("x (m)", "y (m)"),
+                "labels": ("x (m)", "z (m)"),
             }
         points = np.asarray(data["surface_points"])
         return {

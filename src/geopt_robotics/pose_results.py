@@ -265,7 +265,9 @@ def build_pose_report(config: dict) -> Path:
         "本实验检验 GeoPT 预训练是否能在固定 `U=(-5,0,0) m/s` 风况下，提高对未见 H1/G1 "
         "跑步姿态的流场预测精度与收敛速度。它不验证新风速、新风向、瞬态流动或 H1/G1 以外机器人几何的泛化。",
         "", "## 数据与划分", "",
-        f"- 位姿总数：{len(manifest['cases'])}；划分：{manifest['split_counts']}。",
+        f"- 位姿总数：{len(manifest['cases'])}；划分：训练 "
+        f"{manifest['split_counts']['train']}、验证 {manifest['split_counts']['validation']}、"
+        f"测试 {manifest['split_counts']['test']}。",
         "- 所有点按完整位姿划分；测试位姿不参与归一化、checkpoint 选择或调参。",
         "- 主实验风况统一为 `U=(-5,0,0) m/s`。",
         f"- 20 个 CFD 的最大绝对连续性误差为 `{cfd_limits['continuity']:.3e}`；"
@@ -297,7 +299,16 @@ def build_pose_report(config: dict) -> Path:
     reductions = [row["relative_l2_reduction_fraction"] for row in paired]
     lines.extend(["", f"配对种子综合相对 L2 降幅为 `{np.mean(reductions) * 100:.2f}% +/- "
                   f"{np.std(reductions) * 100:.2f}%`；GeoPT 在 "
-                  f"`{sum(value > 0 for value in reductions)}/{len(reductions)}` 个配对种子中更低。"])
+                  f"`{sum(value > 0 for value in reductions)}/{len(reductions)}` 个配对种子中更低。", "",
+                  "### 逐随机种子配对", "",
+                  "| Seed | GeoPT pretrained | From scratch | GeoPT 相对降幅 |",
+                  "| ---: | ---: | ---: | ---: |"])
+    for row in paired:
+        lines.append(
+            f"| {row['seed']} | {row['pretrained_relative_l2']:.6f} | "
+            f"{row['scratch_relative_l2']:.6f} | "
+            f"{row['relative_l2_reduction_fraction'] * 100:+.2f}% |"
+        )
     target = convergence["summary"]["common_validation_target"]
     lines.extend(["", "## 收敛速度", "",
                   f"共同验证误差目标为 `{target:.6f}`，取六次运行均可达到的最严格阈值。", "",
@@ -311,7 +322,39 @@ def build_pose_report(config: dict) -> Path:
             f"{row['best_validation_relative_l2_mean']:.6f} +/- "
             f"{row['best_validation_relative_l2_std']:.6f} |"
         )
+    test_reduction = 1.0 - (
+        aggregates["pretrained"]["relative_l2"]["mean"]
+        / aggregates["scratch"]["relative_l2"]["mean"]
+    )
+    velocity_reduction = 1.0 - (
+        aggregates["pretrained"]["velocity_relative_l2"]["mean"]
+        / aggregates["scratch"]["velocity_relative_l2"]["mean"]
+    )
+    epoch_ratio = (
+        convergence["summary"]["aggregate"]["scratch"]["epoch_to_common_target_mean"]
+        / convergence["summary"]["aggregate"]["pretrained"]["epoch_to_common_target_mean"]
+    )
+    time_ratio = (
+        convergence["summary"]["aggregate"]["scratch"]["seconds_to_common_target_mean"]
+        / convergence["summary"]["aggregate"]["pretrained"]["seconds_to_common_target_mean"]
+    )
     lines.extend(["", f"![Convergence]({Path(convergence['figure_png']).relative_to(run_root)})", "",
+                  "## 主要结论", "",
+                  f"- **收敛优势明确且跨种子稳定**：GeoPT 达到共同验证目标平均需要 "
+                  f"`{convergence['summary']['aggregate']['pretrained']['epoch_to_common_target_mean']:.1f}` "
+                  f"epochs，而 scratch 需要 "
+                  f"`{convergence['summary']['aggregate']['scratch']['epoch_to_common_target_mean']:.1f}` "
+                  f"epochs，相差 `{epoch_ratio:.2f}x`；"
+                  f"墙钟时间相差 `{time_ratio:.2f}x`。",
+                  f"- **最终测试精度仅为小幅平均提升**：综合相对 L2 平均降低 "
+                  f"`{test_reduction * 100:.2f}%`，速度向量相对 L2 平均降低 "
+                  f"`{velocity_reduction * 100:.2f}%`。",
+                  "- **提升并非对每个 seed 和姿态都成立**：GeoPT 在 2/3 个配对 seed 上更好；"
+                  "对两个 H1 测试姿态均更好，但 G1 phase04 略差、G1 phase05 略好。",
+                  "- 因此，本实验支持“GeoPT 预训练显著加快固定风况下的跨姿态优化，并带来小幅平均测试收益”，"
+                  "但不支持“预训练在所有未见姿态上必然降低误差”的更强结论。", "",
+                  "综合相对 L2 直接作用于固定单位表示 `[Ux, Uy, Uz, p_Pa]`，包含不同物理量；"
+                  "判断物理误差时应同时查看速度相对 L2、速度模 MAE 和压力 RMSE，而不只看综合值。", "",
                   "## 推理时间", "",
                   f"- GeoPT pretrained：每个 12 万点测试位形平均 "
                   f"`{aggregates['pretrained']['inference_seconds']['mean']:.4f} s`；"
@@ -319,6 +362,8 @@ def build_pose_report(config: dict) -> Path:
                   f"- From scratch：每个 12 万点测试位形平均 "
                   f"`{aggregates['scratch']['inference_seconds']['mean']:.4f} s`；"
                   f"相对 OpenFOAM 平均加速 `{aggregates['scratch']['inference_speedup']['mean']:.1f}x`。", "",
+                  "上述加速比比较 OpenFOAM 完整求解墙钟时间与已采样 12 万点上的网络前向时间，"
+                  "不包含几何预处理、CFD 网格生成或训练成本，因此不是端到端部署加速比。", "",
                   "## 公平性与复现", "",
                   "- 两组使用完全相同的 8 层 Transolver、20 位形数据、14/2/4 划分、优化器、"
                   "学习率调度、400 epoch 上限和 60 epoch 早停；唯一自变量是初始化。",
@@ -327,6 +372,7 @@ def build_pose_report(config: dict) -> Path:
                   "## 产物", "", f"- 逐 epoch loss：`{convergence['epoch_csv']}`",
                   f"- 收敛曲线：`{convergence['figure_png']}`",
                   f"- 二维 error map：`{run_root / 'figures/volume'}`",
+                  f"- 三维 error map：`{run_root / 'figures/volume'}`（文件名后缀 `_error_map_3d.png`）",
                   f"- 机器可读汇总：`{run_root / 'metrics/pose_comparison_summary.json'}`", ""])
     output = run_root / "H1_G1_POSE_GENERALIZATION_REPORT_ZH.md"
     output.write_text("\n".join(lines), encoding="utf-8")
