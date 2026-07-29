@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +8,8 @@ import numpy as np
 from geopt_robotics.dataset import normalize_geometry, surface_features, volume_features
 from geopt_robotics.openfoam import convergence_status
 from geopt_robotics.openfoam import _write_case_files
+from geopt_robotics.pose_dataset import pose_split, validate_pose_inventory
+from geopt_robotics.pose_results import summarize_pose_histories
 from geopt_robotics.steady_hifi import (
     domain_geometry,
     first_layer_thickness,
@@ -14,6 +17,7 @@ from geopt_robotics.steady_hifi import (
     mesh_quality,
     prepare_mesh,
 )
+from geopt_robotics.train import validate_training_manifest
 from geopt_robotics.winds import Wind, configured_winds
 
 
@@ -134,3 +138,57 @@ def test_mesh_quality_gate(tmp_path: Path):
     quality = mesh_quality(log)
     assert quality["accepted"]
     assert quality["cells"] == 12345
+
+
+def test_pose_split_is_balanced_and_has_no_duplicate_surfaces():
+    config = {"pose_dataset": {
+        "train_phases": [0, 1, 2, 3, 6, 7, 8],
+        "validation_phases": [9],
+        "test_phases": [4, 5],
+    }}
+    rows = []
+    for robot in ("Unitree_H1_h1", "Unitree_G1_g1_29dof"):
+        for phase in range(10):
+            rows.append({
+                "robot": robot,
+                "phase": phase,
+                "case_id": f"{robot}_{phase}",
+                "cfd_surface_sha256": f"{robot}_{phase}",
+                "mesh_ready": True,
+                "converged": True,
+            })
+    validate_pose_inventory(config, {"rows": rows})
+    assert pose_split(config, 4) == "test"
+    assert pose_split(config, 9) == "validation"
+
+
+def test_training_manifest_rejects_point_level_or_incomplete_split(tmp_path: Path):
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    rows = [
+        {"robot": "H1", "phase": phase, "geometry_sha256": str(phase),
+         "split": "train", "case_id": str(phase), "path": "unused"}
+        for phase in range(19)
+    ]
+    (dataset / "manifest.json").write_text(json.dumps({"cases": rows}), encoding="utf-8")
+    config = {"run_root": str(tmp_path), "pose_dataset": {}}
+    with np.testing.assert_raises(RuntimeError):
+        validate_training_manifest(config)
+
+
+def test_pose_convergence_uses_a_target_reached_by_every_run():
+    def rows(values):
+        return [
+            {"epoch": index + 1, "train_mse": value, "validation_relative_l2": value,
+             "epoch_seconds": 2.0, "cumulative_seconds": 2.0 * (index + 1),
+             "learning_rate": 1e-3}
+            for index, value in enumerate(values)
+        ]
+    histories = {
+        "pretrained": {17: rows([0.8, 0.4, 0.2]), 29: rows([0.9, 0.5, 0.3])},
+        "scratch": {17: rows([0.9, 0.6, 0.4]), 29: rows([1.0, 0.7, 0.5])},
+    }
+    summary = summarize_pose_histories(histories)
+    assert np.isclose(summary["common_validation_target"], 0.5)
+    assert summary["runs"]["pretrained"]["17"]["epoch_to_common_target"] == 2
+    assert summary["runs"]["scratch"]["29"]["epoch_to_common_target"] == 3

@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+INITIALIZATIONS = ("pretrained", "scratch")
+
+
+def _first_at_or_below(rows: list[dict], target: float, field: str) -> float | None:
+    for row in rows:
+        if float(row["validation_relative_l2"]) <= target:
+            return float(row[field])
+    return None
+
+
+def summarize_pose_histories(histories: dict[str, dict[int, list[dict]]]) -> dict:
+    seed_sets = [set(histories[initialization]) for initialization in INITIALIZATIONS]
+    if not seed_sets[0] or seed_sets[0] != seed_sets[1]:
+        raise RuntimeError("Pretrained and scratch histories must have the same non-empty seed set")
+    seeds = sorted(seed_sets[0])
+    best_values = [
+        min(float(row["validation_relative_l2"]) for row in histories[initialization][seed])
+        for initialization in INITIALIZATIONS for seed in seeds
+    ]
+    common_target = max(best_values)
+    runs = {}
+    for initialization in INITIALIZATIONS:
+        runs[initialization] = {}
+        for seed in seeds:
+            rows = histories[initialization][seed]
+            best = min(rows, key=lambda row: float(row["validation_relative_l2"]))
+            runs[initialization][str(seed)] = {
+                "epochs_completed": len(rows),
+                "best_epoch": int(best["epoch"]),
+                "best_validation_relative_l2": float(best["validation_relative_l2"]),
+                "epoch_to_common_target": _first_at_or_below(rows, common_target, "epoch"),
+                "seconds_to_common_target": _first_at_or_below(rows, common_target, "cumulative_seconds"),
+            }
+    paired = []
+    for seed in seeds:
+        scratch_rows = histories["scratch"][seed]
+        scratch_best = min(float(row["validation_relative_l2"]) for row in scratch_rows)
+        paired.append({
+            "seed": seed,
+            "scratch_best_target": scratch_best,
+            "pretrained_epoch": _first_at_or_below(histories["pretrained"][seed], scratch_best, "epoch"),
+            "scratch_epoch": _first_at_or_below(scratch_rows, scratch_best, "epoch"),
+        })
+    aggregate = {}
+    for initialization in INITIALIZATIONS:
+        values = list(runs[initialization].values())
+        aggregate[initialization] = {
+            "best_validation_relative_l2_mean": float(np.mean([
+                row["best_validation_relative_l2"] for row in values
+            ])),
+            "best_validation_relative_l2_std": float(np.std([
+                row["best_validation_relative_l2"] for row in values
+            ])),
+            "epoch_to_common_target_mean": float(np.mean([
+                row["epoch_to_common_target"] for row in values
+            ])),
+            "seconds_to_common_target_mean": float(np.mean([
+                row["seconds_to_common_target"] for row in values
+            ])),
+        }
+    return {
+        "seeds": seeds,
+        "common_validation_target": common_target,
+        "runs": runs,
+        "aggregate": aggregate,
+        "paired_scratch_best_targets": paired,
+    }
+
+
+def load_histories(config: dict) -> dict[str, dict[int, list[dict]]]:
+    root = Path(config["run_root"]) / "models/volume"
+    histories = {initialization: {} for initialization in INITIALIZATIONS}
+    for initialization in INITIALIZATIONS:
+        for seed in config["model"]["seeds"]:
+            path = root / initialization / f"seed_{seed}/history.json"
+            histories[initialization][int(seed)] = json.loads(path.read_text(encoding="utf-8"))
+    return histories
+
+
+def plot_pose_convergence(config: dict) -> dict:
+    histories = load_histories(config)
+    summary = summarize_pose_histories(histories)
+    run_root = Path(config["run_root"])
+    output = run_root / "figures/convergence"
+    metrics = run_root / "metrics/convergence"
+    output.mkdir(parents=True, exist_ok=True)
+    metrics.mkdir(parents=True, exist_ok=True)
+
+    with (metrics / "epoch_losses.csv").open("w", newline="", encoding="utf-8") as stream:
+        fields = ("initialization", "seed", "epoch", "train_mse", "validation_relative_l2",
+                  "epoch_seconds", "cumulative_seconds", "learning_rate")
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for initialization in INITIALIZATIONS:
+            for seed, rows in histories[initialization].items():
+                for row in rows:
+                    writer.writerow({"initialization": initialization, "seed": seed, **row})
+    (metrics / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    colors = {"pretrained": "#C44E52", "scratch": "#3B7A8F"}
+    labels = {"pretrained": "GeoPT pretrained", "scratch": "From scratch"}
+    figure, axes = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
+    for initialization in INITIALIZATIONS:
+        rows_by_seed = list(histories[initialization].values())
+        length = min(len(rows) for rows in rows_by_seed)
+        epoch = np.arange(1, length + 1)
+        train = np.asarray([[float(row["train_mse"]) for row in rows[:length]] for rows in rows_by_seed])
+        validation = np.asarray([
+            [float(row["validation_relative_l2"]) for row in rows[:length]] for rows in rows_by_seed
+        ])
+        for values, axis in ((train, axes[0]), (validation, axes[1])):
+            for seed_values in values:
+                axis.plot(epoch, seed_values, color=colors[initialization], alpha=0.12, linewidth=0.7)
+            mean, std = values.mean(0), values.std(0)
+            axis.plot(epoch, mean, color=colors[initialization], linewidth=2.0,
+                      label=labels[initialization])
+            axis.fill_between(epoch, mean - std, mean + std, color=colors[initialization], alpha=0.16)
+    axes[0].set(title="Training loss", xlabel="Epoch", ylabel="Normalized MSE", yscale="log")
+    axes[1].set(title="Validation error on unseen poses", xlabel="Epoch", ylabel="Relative L2")
+    axes[1].axhline(summary["common_validation_target"], color="#555555", linestyle="--",
+                    linewidth=1.0, label=f"Common target {summary['common_validation_target']:.3f}")
+    for axis in axes:
+        axis.grid(True, color="#DDDDDD", linewidth=0.7)
+        axis.legend(frameon=False)
+    figure.suptitle("H1/G1 cross-pose convergence (mean +/- std across 3 seeds)")
+    png = output / "pose_convergence.png"
+    pdf = output / "pose_convergence.pdf"
+    figure.savefig(png, dpi=220)
+    figure.savefig(pdf)
+    plt.close(figure)
+    return {"summary": summary, "epoch_csv": str(metrics / "epoch_losses.csv"),
+            "figure_png": str(png), "figure_pdf": str(pdf)}
+
+
+def build_pose_report(config: dict) -> Path:
+    run_root = Path(config["run_root"])
+    manifest = json.loads((run_root / "dataset/manifest.json").read_text(encoding="utf-8"))
+    convergence = plot_pose_convergence(config)
+    metric_rows = []
+    payloads = {}
+    for initialization in INITIALIZATIONS:
+        payloads[initialization] = []
+        for seed in config["model"]["seeds"]:
+            path = run_root / f"metrics/volume/{initialization}/seed_{seed}.json"
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payloads[initialization].append(payload)
+            for case in payload["cases"]:
+                metric_rows.append({"initialization": initialization, "seed": seed, **case})
+
+    aggregates = {}
+    for initialization in INITIALIZATIONS:
+        rows = [row for row in metric_rows if row["initialization"] == initialization]
+        aggregates[initialization] = {
+            key: {"mean": float(np.mean([row[key] for row in rows])),
+                  "std": float(np.std([row[key] for row in rows]))}
+            for key in ("relative_l2", "velocity_relative_l2", "speed_mae_m_s", "pressure_rmse_pa")
+        }
+    (run_root / "metrics/pose_comparison_summary.json").write_text(
+        json.dumps({"aggregate": aggregates, "rows": metric_rows}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    lines = [
+        "# H1/G1 二十位形 GeoPT 对比实验", "", "## 数据与划分", "",
+        f"- 位姿总数：{len(manifest['cases'])}；划分：{manifest['split_counts']}。",
+        "- 所有点按完整位姿划分；测试位姿不参与归一化、checkpoint 选择或调参。",
+        "- 主实验风况统一为 `U=(-5,0,0) m/s`。", "", "## 三随机种子测试结果", "",
+        "| 初始化 | 综合相对 L2 | 速度相对 L2 | 速度模 MAE (m/s) | 压力 RMSE (Pa) |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for initialization in INITIALIZATIONS:
+        row = aggregates[initialization]
+        lines.append(
+            f"| {initialization} | {row['relative_l2']['mean']:.6f} +/- {row['relative_l2']['std']:.6f} | "
+            f"{row['velocity_relative_l2']['mean']:.6f} +/- {row['velocity_relative_l2']['std']:.6f} | "
+            f"{row['speed_mae_m_s']['mean']:.6f} +/- {row['speed_mae_m_s']['std']:.6f} | "
+            f"{row['pressure_rmse_pa']['mean']:.6f} +/- {row['pressure_rmse_pa']['std']:.6f} |"
+        )
+    target = convergence["summary"]["common_validation_target"]
+    lines.extend(["", "## 收敛速度", "",
+                  f"共同验证误差目标为 `{target:.6f}`，取六次运行均可达到的最严格阈值。", "",
+                  "| 初始化 | 达标 epoch 均值 | 达标时间均值 (s) | 最佳验证 L2 |",
+                  "| --- | ---: | ---: | ---: |"])
+    for initialization in INITIALIZATIONS:
+        row = convergence["summary"]["aggregate"][initialization]
+        lines.append(
+            f"| {initialization} | {row['epoch_to_common_target_mean']:.2f} | "
+            f"{row['seconds_to_common_target_mean']:.1f} | "
+            f"{row['best_validation_relative_l2_mean']:.6f} +/- "
+            f"{row['best_validation_relative_l2_std']:.6f} |"
+        )
+    lines.extend(["", f"![Convergence]({Path(convergence['figure_png']).relative_to(run_root)})", "",
+                  "## 产物", "", f"- 逐 epoch loss：`{convergence['epoch_csv']}`",
+                  f"- 收敛曲线：`{convergence['figure_png']}`",
+                  f"- 机器可读汇总：`{run_root / 'metrics/pose_comparison_summary.json'}`", ""])
+    output = run_root / "H1_G1_20POSE_GEOPT_REPORT.md"
+    output.write_text("\n".join(lines), encoding="utf-8")
+    return output

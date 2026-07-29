@@ -27,6 +27,8 @@ def _parser() -> argparse.ArgumentParser:
     batch.add_argument("--workers", type=int, default=1)
     export = commands.add_parser("export-dataset")
     export.add_argument("--case-id")
+    pose_export = commands.add_parser("export-pose-dataset")
+    pose_export.add_argument("--case-id")
     train = commands.add_parser("train")
     train.add_argument("--task", choices=("volume", "surface"))
     train.add_argument("--initialization", choices=("pretrained", "scratch"))
@@ -49,6 +51,8 @@ def _parser() -> argparse.ArgumentParser:
     error_map_3d.add_argument("--initialization", default="pretrained", choices=("pretrained", "scratch"))
     error_map_3d.add_argument("--seed", type=int, default=17)
     error_map_3d.add_argument("--case-id")
+    commands.add_parser("plot-pose-convergence")
+    commands.add_parser("pose-report")
     commands.add_parser("report")
     return parser
 
@@ -89,6 +93,9 @@ def main(argv=None) -> None:
     elif args.command == "export-dataset":
         from .dataset import export_dataset
         result = export_dataset(config, args.case_id)
+    elif args.command == "export-pose-dataset":
+        from .pose_dataset import export_pose_dataset
+        result = export_pose_dataset(config, args.case_id)
     elif args.command == "train":
         from .train import train_matrix
         result = train_matrix(config, args.task, args.initialization, args.seed)
@@ -110,6 +117,12 @@ def main(argv=None) -> None:
         result = {"figures": [str(path) for path in visualize_error_maps_3d(
             config, args.initialization, args.seed, args.case_id
         )]}
+    elif args.command == "plot-pose-convergence":
+        from .pose_results import plot_pose_convergence
+        result = plot_pose_convergence(config)
+    elif args.command == "pose-report":
+        from .pose_results import build_pose_report
+        result = {"report": str(build_pose_report(config))}
     elif args.command == "report":
         from .report import build_report
         result = {"report": str(build_report(config))}

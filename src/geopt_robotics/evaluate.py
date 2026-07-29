@@ -11,8 +11,9 @@ import torch
 from .modeling import build_model, make_loader, manifest_rows, seed_everything
 
 
-def _openfoam_seconds(config: dict, case_id: str) -> float | None:
-    log = Path(config["run_root"]) / "cases" / case_id / "logs/simpleFoam.log"
+def _openfoam_seconds(config: dict, case_id: str, row: dict | None = None) -> float | None:
+    case = Path(row["source_case"]) if row and row.get("source_case") else Path(config["run_root"]) / "cases" / case_id
+    log = case / "logs/simpleFoam.log"
     if not log.exists():
         return None
     values = [float(value) for value in re.findall(r"ClockTime = ([0-9.]+) s", log.read_text(errors="replace"))]
@@ -89,7 +90,7 @@ def evaluate_one(config: dict, task: str, initialization: str, seed: int) -> dic
             target_np = target.squeeze(0).numpy() * normalizers["y_std"] + normalizers["y_mean"]
             case_result = {"case_id": case_ids[0], "points": len(prediction_np),
                            "inference_seconds": elapsed, **_metrics(prediction_np, target_np, task)}
-            openfoam_seconds = _openfoam_seconds(config, case_ids[0])
+            openfoam_seconds = _openfoam_seconds(config, case_ids[0], row)
             case_result["openfoam_seconds"] = openfoam_seconds
             case_result["inference_speedup"] = openfoam_seconds / elapsed if openfoam_seconds else None
             if task == "surface":
