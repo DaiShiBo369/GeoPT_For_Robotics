@@ -1,11 +1,26 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+
+def _case_surface_points(config: dict, case_id: str) -> np.ndarray:
+    manifest_path = Path(config["run_root"]) / "dataset/manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    row = next((row for row in manifest["cases"] if row["case_id"] == case_id), None)
+    if row is None:
+        raise RuntimeError(f"Case {case_id} is missing from {manifest_path}")
+    source = Path(row["source_case"]) / "constant/triSurface/robot.obj"
+    if not source.is_file():
+        raise RuntimeError(f"CFD surface is missing: {source}")
+    import trimesh
+    mesh = trimesh.load_mesh(source, force="mesh", process=False)
+    return np.asarray(mesh.vertices, dtype=np.float32)
 
 
 def _scatter_triplet(points: np.ndarray, truth: np.ndarray, prediction: np.ndarray,
@@ -164,9 +179,9 @@ def _volume_error_3d_data(config: dict, initialization: str, seed: int, case_id:
     with np.load(dataset_path) as data, np.load(prediction_path) as result:
         points = np.asarray(data["volume_points"])
         features = np.asarray(data["volume_x"])
-        surface = np.asarray(data["surface_points"])
         prediction = np.asarray(result["prediction"])
         truth = np.asarray(result["target"])
+    surface = _case_surface_points(config, case_id)
     direction = features[0, 7:10].astype(float)
     direction /= max(np.linalg.norm(direction), 1e-12)
     surface_bounds = np.asarray([surface.min(axis=0), surface.max(axis=0)])
@@ -188,6 +203,7 @@ def _volume_error_3d_data(config: dict, initialization: str, seed: int, case_id:
         "direction": direction,
         "centre": centre,
         "length": length,
+        "surface": surface,
     }
 
 
@@ -208,9 +224,7 @@ def visualize_error_maps_3d(config: dict, initialization: str, seed: int,
     ))
     outputs = []
     for current, row in rows.items():
-        dataset_path = Path(config["run_root"]) / "dataset" / f"{current}.npz"
-        with np.load(dataset_path) as data:
-            surface = np.asarray(data["surface_points"])
+        surface = row["surface"]
         if len(surface) > 18_000:
             rng = np.random.default_rng(20260720)
             surface = surface[rng.choice(len(surface), 18_000, replace=False)]
@@ -243,6 +257,7 @@ def visualize_error_maps_3d(config: dict, initialization: str, seed: int,
         figure.suptitle(f"{current}: 3D {prediction_name} error map (gray: robot surface)", fontsize=16)
         output = (Path(config["run_root"]) / "figures/volume" / initialization / f"seed_{seed}"
                   / f"{current}_error_map_3d.png")
+        output.parent.mkdir(parents=True, exist_ok=True)
         figure.savefig(output, dpi=180)
         plt.close(figure)
         outputs.append(output)
