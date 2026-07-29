@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -61,6 +63,8 @@ def wait_for_cfd(status: dict) -> None:
     while True:
         value = read_json(source) if source.exists() else {}
         if value.get("state") == "completed":
+            status["cfd_status"] = value
+            write_status(status)
             return
         if value.get("state") in {"failed", "audit_failed"}:
             raise RuntimeError(f"Missing G1 CFD job failed: {value}")
@@ -75,10 +79,24 @@ def dataset_complete() -> bool:
     if not manifest.exists():
         return False
     rows = read_json(manifest).get("cases", [])
+    keys = {(row.get("robot"), row.get("phase")) for row in rows}
+    geometry_hashes = {row.get("geometry_sha256") for row in rows}
+    split_counts = Counter(row.get("split") for row in rows)
+    def matches_manifest(row: dict) -> bool:
+        path = Path(row.get("path", ""))
+        if not path.is_file():
+            return False
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest() == row.get("dataset_sha256")
     return (
         len(rows) == 20
-        and {row["split"] for row in rows} == {"train", "validation", "test"}
-        and all(Path(row["path"]).is_file() for row in rows)
+        and split_counts == {"train": 14, "validation": 2, "test": 4}
+        and len(keys) == 20
+        and len(geometry_hashes) == 20
+        and all(matches_manifest(row) for row in rows)
     )
 
 
