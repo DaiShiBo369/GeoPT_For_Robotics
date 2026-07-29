@@ -261,7 +261,10 @@ def build_pose_report(config: dict) -> Path:
         encoding="utf-8",
     )
     lines = [
-        "# H1/G1 二十位形 GeoPT 对比实验", "", "## 数据与划分", "",
+        "# H1/G1 二十姿态 GeoPT 姿态泛化测试报告", "", "## 研究问题与边界", "",
+        "本实验检验 GeoPT 预训练是否能在固定 `U=(-5,0,0) m/s` 风况下，提高对未见 H1/G1 "
+        "跑步姿态的流场预测精度与收敛速度。它不验证新风速、新风向、瞬态流动或 H1/G1 以外机器人几何的泛化。",
+        "", "## 数据与划分", "",
         f"- 位姿总数：{len(manifest['cases'])}；划分：{manifest['split_counts']}。",
         "- 所有点按完整位姿划分；测试位姿不参与归一化、checkpoint 选择或调参。",
         "- 主实验风况统一为 `U=(-5,0,0) m/s`。",
@@ -325,6 +328,6 @@ def build_pose_report(config: dict) -> Path:
                   f"- 收敛曲线：`{convergence['figure_png']}`",
                   f"- 二维 error map：`{run_root / 'figures/volume'}`",
                   f"- 机器可读汇总：`{run_root / 'metrics/pose_comparison_summary.json'}`", ""])
-    output = run_root / "H1_G1_20POSE_GEOPT_REPORT.md"
+    output = run_root / "H1_G1_POSE_GENERALIZATION_REPORT_ZH.md"
     output.write_text("\n".join(lines), encoding="utf-8")
     return output
