@@ -160,16 +160,52 @@ def build_pose_report(config: dict) -> Path:
             for case in payload["cases"]:
                 metric_rows.append({"initialization": initialization, "seed": seed, **case})
 
+    metric_names = ("relative_l2", "velocity_relative_l2", "speed_mae_m_s",
+                    "pressure_rmse_pa", "inference_seconds", "inference_speedup")
+    seed_rows = []
+    for initialization in INITIALIZATIONS:
+        for seed in config["model"]["seeds"]:
+            rows = [row for row in metric_rows
+                    if row["initialization"] == initialization and row["seed"] == seed]
+            seed_rows.append({"initialization": initialization, "seed": seed, **{
+                key: float(np.mean([row[key] for row in rows])) for key in metric_names
+            }})
     aggregates = {}
     for initialization in INITIALIZATIONS:
-        rows = [row for row in metric_rows if row["initialization"] == initialization]
+        rows = [row for row in seed_rows if row["initialization"] == initialization]
         aggregates[initialization] = {
             key: {"mean": float(np.mean([row[key] for row in rows])),
                   "std": float(np.std([row[key] for row in rows]))}
-            for key in ("relative_l2", "velocity_relative_l2", "speed_mae_m_s", "pressure_rmse_pa")
+            for key in metric_names
         }
+    case_aggregates = {}
+    for case_id in sorted({row["case_id"] for row in metric_rows}):
+        case_aggregates[case_id] = {}
+        for initialization in INITIALIZATIONS:
+            rows = [row for row in metric_rows
+                    if row["initialization"] == initialization and row["case_id"] == case_id]
+            case_aggregates[case_id][initialization] = {
+                "relative_l2_mean": float(np.mean([row["relative_l2"] for row in rows])),
+                "relative_l2_std": float(np.std([row["relative_l2"] for row in rows])),
+            }
+    paired = []
+    for seed in config["model"]["seeds"]:
+        pretrained = next(row for row in seed_rows
+                          if row["initialization"] == "pretrained" and row["seed"] == seed)
+        scratch = next(row for row in seed_rows
+                       if row["initialization"] == "scratch" and row["seed"] == seed)
+        paired.append({
+            "seed": seed,
+            "pretrained_relative_l2": pretrained["relative_l2"],
+            "scratch_relative_l2": scratch["relative_l2"],
+            "relative_l2_reduction_fraction": (
+                scratch["relative_l2"] - pretrained["relative_l2"]
+            ) / scratch["relative_l2"],
+        })
     (run_root / "metrics/pose_comparison_summary.json").write_text(
-        json.dumps({"aggregate": aggregates, "rows": metric_rows}, indent=2) + "\n",
+        json.dumps({"aggregate_across_seeds": aggregates, "per_seed": seed_rows,
+                    "per_case_across_seeds": case_aggregates,
+                    "paired_seed_comparison": paired, "rows": metric_rows}, indent=2) + "\n",
         encoding="utf-8",
     )
     lines = [
@@ -188,6 +224,21 @@ def build_pose_report(config: dict) -> Path:
             f"{row['speed_mae_m_s']['mean']:.6f} +/- {row['speed_mae_m_s']['std']:.6f} | "
             f"{row['pressure_rmse_pa']['mean']:.6f} +/- {row['pressure_rmse_pa']['std']:.6f} |"
         )
+    lines.extend(["", "上述标准差先在每个 seed 内对 4 个测试位形求均值，再跨 3 个 seed 计算。", "",
+                  "### 逐测试位形综合相对 L2", "",
+                  "| 测试位形 | GeoPT pretrained | From scratch |", "| --- | ---: | ---: |"])
+    for case_id, values in case_aggregates.items():
+        pretrained = values["pretrained"]
+        scratch = values["scratch"]
+        lines.append(
+            f"| {case_id} | {pretrained['relative_l2_mean']:.6f} +/- "
+            f"{pretrained['relative_l2_std']:.6f} | {scratch['relative_l2_mean']:.6f} +/- "
+            f"{scratch['relative_l2_std']:.6f} |"
+        )
+    reductions = [row["relative_l2_reduction_fraction"] for row in paired]
+    lines.extend(["", f"配对种子综合相对 L2 降幅为 `{np.mean(reductions) * 100:.2f}% +/- "
+                  f"{np.std(reductions) * 100:.2f}%`；GeoPT 在 "
+                  f"`{sum(value > 0 for value in reductions)}/{len(reductions)}` 个配对种子中更低。"])
     target = convergence["summary"]["common_validation_target"]
     lines.extend(["", "## 收敛速度", "",
                   f"共同验证误差目标为 `{target:.6f}`，取六次运行均可达到的最严格阈值。", "",
@@ -202,8 +253,21 @@ def build_pose_report(config: dict) -> Path:
             f"{row['best_validation_relative_l2_std']:.6f} |"
         )
     lines.extend(["", f"![Convergence]({Path(convergence['figure_png']).relative_to(run_root)})", "",
+                  "## 推理时间", "",
+                  f"- GeoPT pretrained：每个 12 万点测试位形平均 "
+                  f"`{aggregates['pretrained']['inference_seconds']['mean']:.4f} s`；"
+                  f"相对 OpenFOAM 平均加速 `{aggregates['pretrained']['inference_speedup']['mean']:.1f}x`。",
+                  f"- From scratch：每个 12 万点测试位形平均 "
+                  f"`{aggregates['scratch']['inference_seconds']['mean']:.4f} s`；"
+                  f"相对 OpenFOAM 平均加速 `{aggregates['scratch']['inference_speedup']['mean']:.1f}x`。", "",
+                  "## 公平性与复现", "",
+                  "- 两组使用完全相同的 8 层 Transolver、20 位形数据、14/2/4 划分、优化器、"
+                  "学习率调度、400 epoch 上限和 60 epoch 早停；唯一自变量是初始化。",
+                  f"- GeoPT 权重 SHA256：`{config['model']['pretrained_sha256']}`；加载 165 个兼容骨干张量，任务输出头不加载。",
+                  "- 归一化统计仅由 14 个训练位形计算；验证位形仅用于 checkpoint 选择，4 个测试位形只用于最终报告。", "",
                   "## 产物", "", f"- 逐 epoch loss：`{convergence['epoch_csv']}`",
                   f"- 收敛曲线：`{convergence['figure_png']}`",
+                  f"- 二维 error map：`{run_root / 'figures/volume'}`",
                   f"- 机器可读汇总：`{run_root / 'metrics/pose_comparison_summary.json'}`", ""])
     output = run_root / "H1_G1_20POSE_GEOPT_REPORT.md"
     output.write_text("\n".join(lines), encoding="utf-8")
