@@ -11,6 +11,8 @@ import numpy as np
 
 
 INITIALIZATIONS = ("pretrained", "scratch")
+COLORS = {"pretrained": "#C44E52", "scratch": "#3B7A8F"}
+LABELS = {"pretrained": "GeoPT pretrained", "scratch": "From scratch"}
 
 
 def _first_at_or_below(rows: list[dict], target: float, field: str) -> float | None:
@@ -89,6 +91,50 @@ def load_histories(config: dict) -> dict[str, dict[int, list[dict]]]:
     return histories
 
 
+def plot_paired_seed_convergence(config: dict, seed: int) -> dict:
+    run_root = Path(config["run_root"])
+    histories = {}
+    for initialization in INITIALIZATIONS:
+        path = run_root / f"models/volume/{initialization}/seed_{seed}/history.json"
+        histories[initialization] = json.loads(path.read_text(encoding="utf-8"))
+    figure, axes = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
+    summary = {}
+    for initialization, rows in histories.items():
+        epoch = np.asarray([int(row["epoch"]) for row in rows])
+        train = np.asarray([float(row["train_mse"]) for row in rows])
+        validation = np.asarray([float(row["validation_relative_l2"]) for row in rows])
+        best_index = int(np.argmin(validation))
+        axes[0].plot(epoch, train, color=COLORS[initialization], linewidth=1.6,
+                     label=LABELS[initialization])
+        axes[1].plot(epoch, validation, color=COLORS[initialization], linewidth=1.6,
+                     label=LABELS[initialization])
+        axes[1].scatter(epoch[best_index], validation[best_index], color=COLORS[initialization],
+                        edgecolor="white", linewidth=0.8, s=48, zorder=3)
+        summary[initialization] = {
+            "epochs_completed": len(rows),
+            "best_epoch": int(epoch[best_index]),
+            "best_validation_relative_l2": float(validation[best_index]),
+            "training_seconds": float(rows[-1]["cumulative_seconds"]),
+        }
+    axes[0].set(title="Training loss", xlabel="Epoch", ylabel="Normalized MSE", yscale="log")
+    axes[1].set(title="Validation error on unseen poses", xlabel="Epoch", ylabel="Relative L2")
+    for axis in axes:
+        axis.grid(True, color="#DDDDDD", linewidth=0.7)
+        axis.legend(frameon=False)
+    figure.suptitle(f"H1/G1 cross-pose convergence: paired seed {seed}")
+    output = run_root / "figures/convergence"
+    output.mkdir(parents=True, exist_ok=True)
+    png = output / f"paired_seed_{seed}_convergence.png"
+    pdf = output / f"paired_seed_{seed}_convergence.pdf"
+    figure.savefig(png, dpi=220)
+    figure.savefig(pdf)
+    plt.close(figure)
+    summary_path = output / f"paired_seed_{seed}_summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return {"summary": summary, "figure_png": str(png), "figure_pdf": str(pdf),
+            "summary_json": str(summary_path)}
+
+
 def plot_pose_convergence(config: dict) -> dict:
     histories = load_histories(config)
     summary = summarize_pose_histories(histories)
@@ -109,8 +155,6 @@ def plot_pose_convergence(config: dict) -> dict:
                     writer.writerow({"initialization": initialization, "seed": seed, **row})
     (metrics / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
-    colors = {"pretrained": "#C44E52", "scratch": "#3B7A8F"}
-    labels = {"pretrained": "GeoPT pretrained", "scratch": "From scratch"}
     figure, axes = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
     for initialization in INITIALIZATIONS:
         rows_by_seed = list(histories[initialization].values())
@@ -123,11 +167,12 @@ def plot_pose_convergence(config: dict) -> dict:
             validation[index, :len(rows)] = [float(row["validation_relative_l2"]) for row in rows]
         for values, axis in ((train, axes[0]), (validation, axes[1])):
             for seed_values in values:
-                axis.plot(epoch, seed_values, color=colors[initialization], alpha=0.12, linewidth=0.7)
+                axis.plot(epoch, seed_values, color=COLORS[initialization], alpha=0.12, linewidth=0.7)
             mean, std = np.nanmean(values, axis=0), np.nanstd(values, axis=0)
-            axis.plot(epoch, mean, color=colors[initialization], linewidth=2.0,
-                      label=labels[initialization])
-            axis.fill_between(epoch, mean - std, mean + std, color=colors[initialization], alpha=0.16)
+            axis.plot(epoch, mean, color=COLORS[initialization], linewidth=2.0,
+                      label=LABELS[initialization])
+            axis.fill_between(epoch, mean - std, mean + std,
+                              color=COLORS[initialization], alpha=0.16)
     axes[0].set(title="Training loss", xlabel="Epoch", ylabel="Normalized MSE", yscale="log")
     axes[1].set(title="Validation error on unseen poses", xlabel="Epoch", ylabel="Relative L2")
     axes[1].axhline(summary["common_validation_target"], color="#555555", linestyle="--",

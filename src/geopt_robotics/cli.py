@@ -52,6 +52,8 @@ def _parser() -> argparse.ArgumentParser:
     error_map_3d.add_argument("--seed", type=int, default=17)
     error_map_3d.add_argument("--case-id")
     commands.add_parser("plot-pose-convergence")
+    paired_convergence = commands.add_parser("plot-paired-seed-convergence")
+    paired_convergence.add_argument("--seed", type=int, default=17)
     commands.add_parser("pose-report")
     commands.add_parser("report")
     return parser
@@ -120,6 +122,9 @@ def main(argv=None) -> None:
     elif args.command == "plot-pose-convergence":
         from .pose_results import plot_pose_convergence
         result = plot_pose_convergence(config)
+    elif args.command == "plot-paired-seed-convergence":
+        from .pose_results import plot_paired_seed_convergence
+        result = plot_paired_seed_convergence(config, args.seed)
     elif args.command == "pose-report":
         from .pose_results import build_pose_report
         result = {"report": str(build_pose_report(config))}
