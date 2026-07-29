@@ -148,6 +148,13 @@ def plot_pose_convergence(config: dict) -> dict:
 def build_pose_report(config: dict) -> Path:
     run_root = Path(config["run_root"])
     manifest = json.loads((run_root / "dataset/manifest.json").read_text(encoding="utf-8"))
+    inventory = json.loads(Path(config["pose_dataset"]["inventory"]).read_text(encoding="utf-8"))
+    cfd_rows = inventory["rows"]
+    cfd_limits = {
+        "continuity": max(abs(float(row["global_continuity"])) for row in cfd_rows),
+        "force_cv": max(float(row["force_cv_last100"]) for row in cfd_rows),
+        "force_drift": max(float(row["force_relative_drift"]) for row in cfd_rows),
+    }
     convergence = plot_pose_convergence(config)
     metric_rows = []
     payloads = {}
@@ -212,7 +219,11 @@ def build_pose_report(config: dict) -> Path:
         "# H1/G1 二十位形 GeoPT 对比实验", "", "## 数据与划分", "",
         f"- 位姿总数：{len(manifest['cases'])}；划分：{manifest['split_counts']}。",
         "- 所有点按完整位姿划分；测试位姿不参与归一化、checkpoint 选择或调参。",
-        "- 主实验风况统一为 `U=(-5,0,0) m/s`。", "", "## 三随机种子测试结果", "",
+        "- 主实验风况统一为 `U=(-5,0,0) m/s`。",
+        f"- 20 个 CFD 的最大绝对连续性误差为 `{cfd_limits['continuity']:.3e}`；"
+        f"最近 100 步最大阻力变异系数为 `{cfd_limits['force_cv'] * 100:.3f}%`，"
+        f"最大相对漂移为 `{cfd_limits['force_drift'] * 100:.3f}%`。",
+        "", "## 三随机种子测试结果", "",
         "| 初始化 | 综合相对 L2 | 速度相对 L2 | 速度模 MAE (m/s) | 压力 RMSE (Pa) |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
