@@ -174,23 +174,29 @@ def fit_diagnostic_normalizer(
         mean=np.zeros(shape.state_dim),
         std=np.ones(shape.state_dim),
     )
-    chunks: list[np.ndarray] = []
+    total = 0
+    channel_sum = np.zeros(shape.state_dim, dtype=np.float64)
+    channel_square_sum = np.zeros(shape.state_dim, dtype=np.float64)
     with h5py.File(hdf5_path, "r") as handle:
         for frame in range(shape.frames):
             active = np.asarray(handle["valid_mask"][frame]).astype(bool)
             active &= np.asarray(handle["fluid_mask"][frame]).astype(bool)
             raw = np.asarray(handle["state_raw"][frame])[active]
             if raw.size:
-                chunks.append(probe._nondimensionalize(raw))
-    if not chunks:
+                transformed = probe._nondimensionalize(raw)
+                channel_sum += transformed.sum(axis=0)
+                channel_square_sum += np.square(transformed).sum(axis=0)
+                total += transformed.shape[0]
+    if total == 0:
         raise ValueError("diagnostic trajectory contains no valid fluid states")
-    values = np.concatenate(chunks, axis=0)
+    mean = channel_sum / total
+    variance = np.maximum(channel_square_sum / total - np.square(mean), 0.0)
     return DynamicStateNormalizer(
         u_ref_m_per_s=u_ref_m_per_s,
         l_ref_m=l_ref_m,
         p_farfield_kinematic=p_farfield_kinematic,
-        mean=values.mean(axis=0),
-        std=np.maximum(values.std(axis=0), min_std),
+        mean=mean,
+        std=np.maximum(np.sqrt(variance), min_std),
     )
 
 
@@ -285,21 +291,31 @@ def load_diagnostic_sequence(
             if np.any(indices < 0) or np.any(indices >= shape.points):
                 raise ValueError(f"nested point subset {name} is out of bounds")
         indices = np.sort(indices)
-        valid = np.asarray(handle["valid_mask"][:, indices]).astype(bool)
-        fluid = np.asarray(handle["fluid_mask"][:, indices]).astype(bool)
+
+        def take_time(name: str) -> np.ndarray:
+            dataset = handle[name]
+            if point_count == shape.points:
+                return np.asarray(dataset)
+            return np.stack(
+                [np.asarray(dataset[frame])[indices] for frame in range(dataset.shape[0])],
+                axis=0,
+            )
+
+        valid = take_time("valid_mask").astype(bool)
+        fluid = take_time("fluid_mask").astype(bool)
         active = valid & fluid
-        raw = np.asarray(handle["state_raw"][:, indices])
+        raw = take_time("state_raw")
         state = np.zeros_like(raw, dtype=np.float32)
         for frame in range(shape.frames):
             state[frame, active[frame]] = normalizer.encode(raw[frame, active[frame]])
         return {
             "query_xyz": np.asarray(handle["query_xyz_normalized"][indices], dtype=np.float32),
-            "static_fx": np.asarray(handle["static_fx"][:, indices], dtype=np.float32),
-            "boundary_feat": np.asarray(handle["boundary_feat"][:, indices], dtype=np.float32),
+            "static_fx": np.asarray(take_time("static_fx"), dtype=np.float32),
+            "boundary_feat": np.asarray(take_time("boundary_feat"), dtype=np.float32),
             "state": state,
-            "raw_state": raw.astype(np.float32),
             "active_mask": active,
             "loss_weight": np.asarray(handle["loss_weight"][indices], dtype=np.float32),
             "times": np.asarray(handle["times"], dtype=np.float64),
             "indices": indices,
+            "hdf5_path": str(hdf5_path),
         }

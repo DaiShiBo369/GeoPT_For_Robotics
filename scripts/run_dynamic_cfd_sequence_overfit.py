@@ -337,11 +337,13 @@ def save_predictions(path: Path, sequence: dict, normalizer, model_rollout: dict
         raw[frame, active] = normalizer.decode(normalized[frame, active])
         if np.any(active):
             speed_max = max(speed_max, float(np.linalg.norm(raw[frame, active, :3], axis=1).max()))
+    with h5py.File(sequence["hdf5_path"], "r") as source:
+        target_raw = np.asarray(source["state_raw"][:, sequence["indices"]], dtype=np.float32)
     with h5py.File(path, "w") as handle:
         handle.create_dataset("times", data=sequence["times"])
         handle.create_dataset("point_indices", data=sequence["indices"])
         handle.create_dataset("prediction_raw", data=raw, compression="gzip", chunks=(1, min(raw.shape[1],8192),4))
-        handle.create_dataset("target_raw", data=sequence["raw_state"], compression="gzip", chunks=(1,min(raw.shape[1],8192),4))
+        handle.create_dataset("target_raw", data=target_raw, compression="gzip", chunks=(1,min(raw.shape[1],8192),4))
         handle.create_dataset("active_mask", data=sequence["active_mask"], compression="gzip")
     return {"predicted_speed_max_m_per_s": speed_max, "bounded_speed": speed_max <= 20.0}
 
