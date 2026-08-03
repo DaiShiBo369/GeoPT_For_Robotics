@@ -145,7 +145,7 @@ CUDA_VISIBLE_DEVICES=0 \
 本轮最终 CPU 集成审计位于：
 
 ```text
-/essfs10/daishibo/data/geopt_dynamic_cfd_runs/20260803_v0_integrated_cpu_validation_v4
+/essfs10/daishibo/data/geopt_dynamic_cfd_runs/20260803_v0_integrated_cpu_validation_v5
 ```
 
 结果为 26 项测试通过；真实 GeoPT 权重在 4096 点、6 通道输入上完成前向和反向，
