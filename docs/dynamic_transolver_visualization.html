@@ -3,27 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>H1 动态 CFD：变化 Mesh 如何进入 Dynamic Transolver</title>
+  <title>DynamicTransolver V0：从静态场预测到瞬态一步推进</title>
   <style>
     :root {
-      --bg: #f3f5f6;
-      --surface: #ffffff;
-      --surface-alt: #f8fafb;
+      --bg: #f4f6f7;
+      --paper: #ffffff;
       --ink: #172126;
-      --muted: #617078;
-      --line: #d6dde1;
-      --line-strong: #aab6bc;
-      --blue: #2459c4;
-      --blue-soft: #eaf0fc;
-      --green: #087f68;
-      --green-soft: #e6f5f1;
-      --coral: #c94f3d;
-      --coral-soft: #faece9;
-      --amber: #9a6500;
-      --amber-soft: #fbf1d9;
-      --violet: #6950a1;
-      --violet-soft: #f0ecf8;
-      --shadow: 0 1px 2px rgba(20, 32, 38, .07);
+      --muted: #5f6d73;
+      --line: #cfd7db;
+      --existing: #315a91;
+      --existing-soft: #eef3f9;
+      --state: #167665;
+      --state-soft: #eaf6f2;
+      --boundary: #b4493a;
+      --boundary-soft: #faefed;
+      --residual: #95620b;
+      --residual-soft: #fbf3df;
+      --attention: #554582;
+      --attention-soft: #f1eef8;
     }
 
     * { box-sizing: border-box; }
@@ -34,1075 +31,401 @@
       background: var(--bg);
       color: var(--ink);
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      font-size: 14px;
-      line-height: 1.55;
+      font-size: 15px;
+      line-height: 1.62;
       letter-spacing: 0;
     }
 
-    button { font: inherit; letter-spacing: 0; }
     code, .mono {
       font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
       letter-spacing: 0;
     }
 
-    .app-header {
+    header {
+      background: var(--paper);
       border-bottom: 1px solid var(--line);
-      background: var(--surface);
     }
 
-    .header-inner,
-    .page {
-      width: min(1440px, calc(100% - 32px));
+    .header-inner, main {
+      width: min(1480px, calc(100% - 40px));
       margin: 0 auto;
     }
 
     .header-inner {
-      min-height: 92px;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: space-between;
-      gap: 24px;
-      padding: 14px 0;
+      gap: 28px;
+      padding: 24px 0 22px;
     }
 
     .eyebrow {
-      margin: 0 0 4px;
-      color: var(--blue);
+      margin: 0 0 5px;
+      color: var(--existing);
       font-size: 12px;
       font-weight: 750;
+      text-transform: uppercase;
     }
 
     h1 {
       margin: 0;
-      font-size: 24px;
-      line-height: 1.25;
-      font-weight: 750;
+      font-size: clamp(24px, 3vw, 36px);
+      line-height: 1.2;
+      letter-spacing: 0;
     }
 
     .subtitle {
-      margin: 6px 0 0;
+      max-width: 820px;
+      margin: 9px 0 0;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 15px;
     }
 
-    .header-facts {
-      display: grid;
-      grid-template-columns: repeat(3, auto);
-      flex: none;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      background: var(--surface-alt);
-    }
-
-    .header-fact {
-      min-width: 96px;
-      padding: 8px 12px;
-      border-right: 1px solid var(--line);
-      text-align: center;
-    }
-
-    .header-fact:last-child { border-right: 0; }
-    .header-fact strong { display: block; font-size: 16px; line-height: 1.2; }
-    .header-fact span { color: var(--muted); font-size: 10px; }
-
-    .page { padding: 18px 0 36px; }
-
-    .orientation {
-      display: grid;
-      grid-template-columns: minmax(240px, 1.1fr) repeat(3, minmax(180px, .7fr));
-      margin-bottom: 14px;
-      border: 1px solid var(--line);
-      background: var(--surface);
-      box-shadow: var(--shadow);
-    }
-
-    .orientation-lead,
-    .orientation-item {
-      min-width: 0;
-      padding: 13px 14px;
-    }
-
-    .orientation-lead {
-      border-right: 1px solid var(--line);
-      border-left: 4px solid var(--blue);
-      background: var(--blue-soft);
-    }
-
-    .orientation-lead h2,
-    .orientation-item h3 { margin: 0; line-height: 1.3; }
-    .orientation-lead h2 { font-size: 15px; }
-    .orientation-item h3 { font-size: 12px; }
-    .orientation-lead p,
-    .orientation-item p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
-    .orientation-item { border-right: 1px solid var(--line); }
-    .orientation-item:last-child { border-right: 0; }
-    .orientation-item code { color: var(--blue); font-weight: 700; }
-
-    .shape-key {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px 10px;
-      margin-top: 8px;
-      color: #314047;
-      font-size: 10px;
-    }
-    .shape-key span { white-space: nowrap; }
-
-    .toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 12px;
-    }
-
-    .segmented {
-      display: inline-grid;
-      grid-template-columns: repeat(4, minmax(150px, 1fr));
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      overflow: hidden;
-      background: var(--surface);
-      box-shadow: var(--shadow);
-    }
-
-    .stage-button,
-    .point-button {
-      min-height: 40px;
-      padding: 8px 12px;
-      border: 0;
-      border-right: 1px solid var(--line);
-      background: transparent;
-      color: #344249;
-      cursor: pointer;
-      font-weight: 680;
-    }
-
-    .stage-button:last-child,
-    .point-button:last-child { border-right: 0; }
-    .stage-button:hover,
-    .point-button:hover { background: #f0f3f5; }
-    .stage-button[aria-selected="true"] {
-      background: var(--blue);
-      color: #fff;
-    }
-    .point-button[aria-selected="true"] {
-      background: #25343b;
-      color: #fff;
-    }
-
-    .stage-number {
-      display: inline-grid;
-      width: 20px;
-      height: 20px;
-      place-items: center;
-      margin-right: 5px;
-      border: 1px solid currentColor;
-      border-radius: 50%;
-      font-size: 10px;
-    }
-
-    .step-controls {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      flex: none;
-    }
-
-    .icon-button {
-      width: 38px;
-      height: 38px;
-      display: inline-grid;
-      place-items: center;
-      padding: 0;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      background: var(--surface);
-      color: var(--ink);
-      cursor: pointer;
-      box-shadow: var(--shadow);
-      font-size: 18px;
-    }
-
-    .icon-button:hover { border-color: var(--line-strong); background: var(--surface-alt); }
-    .step-label { min-width: 76px; color: var(--muted); text-align: center; font-size: 12px; }
-
-    .explanation-band {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 20px;
-      min-height: 70px;
-      padding: 11px 14px;
-      border: 1px solid var(--line);
-      border-left: 4px solid var(--blue);
-      background: var(--surface);
-    }
-
-    .explanation-band h2 { margin: 0; font-size: 16px; line-height: 1.3; }
-    .explanation-band p { margin: 3px 0 0; color: var(--muted); }
-    .formula {
-      max-width: 440px;
-      padding: 7px 10px;
-      border: 1px solid var(--line);
-      border-radius: 4px;
-      background: var(--surface-alt);
+    .version {
+      flex: 0 0 auto;
+      border-left: 3px solid var(--existing);
+      padding: 5px 0 5px 13px;
+      color: var(--muted);
       font-size: 12px;
-      overflow-wrap: anywhere;
     }
 
-    .main-visual {
-      display: grid;
-      grid-template-columns: minmax(0, 1.7fr) minmax(280px, .7fr);
-      min-height: 500px;
-      margin-top: 12px;
+    .version strong { display: block; color: var(--ink); font-size: 15px; }
+
+    main { padding: 24px 0 56px; }
+
+    .figure-card, .section {
+      background: var(--paper);
       border: 1px solid var(--line);
-      background: var(--surface);
-      box-shadow: var(--shadow);
+      border-radius: 6px;
     }
 
-    .canvas-panel { min-width: 0; padding: 14px; border-right: 1px solid var(--line); }
-    .panel-heading {
+    .figure-card { overflow: hidden; }
+
+    .figure-heading {
       display: flex;
-      align-items: baseline;
+      align-items: flex-start;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 9px;
-    }
-    .panel-heading h2 { margin: 0; font-size: 15px; }
-    .panel-heading span { color: var(--muted); font-size: 11px; }
-
-    .canvas-wrap {
-      position: relative;
-      width: 100%;
-      min-height: 430px;
-      aspect-ratio: 16 / 8;
-      overflow: hidden;
-      border: 1px solid var(--line);
-      border-radius: 4px;
-      background: #fbfcfd;
-    }
-    canvas { display: block; width: 100%; height: 100%; }
-
-    .stage-aside {
-      min-width: 0;
-      padding: 14px;
-      background: var(--surface-alt);
-    }
-    .stage-aside h2 { margin: 0 0 10px; font-size: 15px; }
-    .takeaway-list { display: grid; gap: 8px; }
-    .takeaway {
-      padding: 9px 10px;
-      border: 1px solid var(--line);
-      border-left: 4px solid var(--item-color, var(--blue));
-      border-radius: 4px;
-      background: var(--surface);
-    }
-    .takeaway strong { display: block; font-size: 12px; }
-    .takeaway span { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
-    .takeaway code { font-size: 11px; }
-
-    .stage-status {
-      margin-top: 10px;
-      padding: 9px 10px;
-      border: 1px solid #dfbf79;
-      background: var(--amber-soft);
-      color: #634400;
-      font-size: 11px;
+      gap: 22px;
+      padding: 18px 22px 15px;
+      border-bottom: 1px solid var(--line);
     }
 
-    .section-band {
-      margin-top: 14px;
-      border: 1px solid var(--line);
-      background: var(--surface);
-    }
-    .section-inner { padding: 14px; }
-    .section-title {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-    .section-title h2 { margin: 0; font-size: 16px; }
-    .section-title p { margin: 0; color: var(--muted); font-size: 11px; }
+    h2, h3 { margin: 0; letter-spacing: 0; }
+    h2 { font-size: 19px; }
+    h3 { font-size: 15px; }
 
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    th, td {
-      padding: 8px 9px;
-      border-bottom: 1px solid #e5eaed;
-      text-align: left;
-      vertical-align: top;
-      overflow-wrap: anywhere;
-    }
-    tr:last-child td { border-bottom: 0; }
-    th { color: var(--muted); background: var(--surface-alt); font-size: 10px; font-weight: 750; }
-    td { font-size: 11px; }
-    td code { font-size: 10px; }
-
-    .point-grid {
-      display: grid;
-      grid-template-columns: minmax(340px, .75fr) minmax(0, 1.25fr);
-      border-top: 1px solid var(--line);
-    }
-    .point-controls { padding: 14px; border-right: 1px solid var(--line); }
-    .point-segmented {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      border: 1px solid var(--line);
-      border-radius: 5px;
-      overflow: hidden;
-    }
-    .point-details { min-width: 0; padding: 14px; }
-    .point-state {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-      margin-top: 10px;
-    }
-    .point-state-item {
-      min-width: 0;
-      padding: 8px 9px;
-      border-left: 3px solid var(--item-color, var(--blue));
-      background: var(--surface-alt);
-    }
-    .point-state-item strong { display: block; color: var(--muted); font-size: 10px; }
-    .point-state-item code { display: block; margin-top: 3px; font-size: 10px; overflow-wrap: anywhere; }
-
-    .mapping-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      border-top: 1px solid var(--line);
-    }
-    .mapping-column { padding: 14px; min-width: 0; }
-    .mapping-column:first-child { border-right: 1px solid var(--line); }
-    .mapping-column h3 { margin: 0 0 7px; font-size: 13px; }
-    .mapping-column p { margin: 0; color: var(--muted); font-size: 11px; }
-    .mapping-flow {
-      margin-top: 9px;
-      padding: 8px;
-      border: 1px solid var(--line);
-      border-radius: 4px;
-      background: var(--surface-alt);
-      font-size: 11px;
-      text-align: center;
-      overflow-wrap: anywhere;
-    }
-
-    .facts-grid {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      border-top: 1px solid var(--line);
-    }
-    .experiment-fact { min-width: 0; padding: 12px; border-right: 1px solid var(--line); }
-    .experiment-fact:last-child { border-right: 0; }
-    .experiment-fact strong { display: block; font-size: 18px; line-height: 1.2; }
-    .experiment-fact span { color: var(--muted); font-size: 10px; }
-
-    .architecture-flow {
-      display: grid;
-      grid-template-columns: minmax(120px, .8fr) 28px minmax(120px, .8fr) 28px minmax(170px, 1fr) 28px minmax(120px, .8fr);
-      align-items: center;
-      gap: 7px;
-      padding: 14px;
-      border-top: 1px solid var(--line);
-    }
-    .arch-node {
-      min-width: 0;
-      min-height: 64px;
-      display: grid;
-      align-content: center;
-      padding: 8px;
-      border: 1px solid var(--line);
-      border-left: 4px solid var(--item-color, var(--blue));
-      border-radius: 4px;
-      background: var(--surface-alt);
-    }
-    .arch-node strong { font-size: 11px; }
-    .arch-node span { margin-top: 2px; color: var(--muted); font-size: 9px; overflow-wrap: anywhere; }
-    .arch-arrow { color: #88969d; text-align: center; font-size: 19px; }
-    .future-note {
-      padding: 10px 14px;
-      border-top: 1px solid var(--line);
-      background: var(--violet-soft);
-      color: #4f3b79;
-      font-size: 11px;
+    .figure-heading p, .section-heading p {
+      margin: 4px 0 0;
+      color: var(--muted);
     }
 
     .legend {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px 14px;
-      margin-top: 8px;
+      justify-content: flex-end;
+      gap: 12px;
       color: var(--muted);
-      font-size: 10px;
-    }
-    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
-    .swatch { width: 13px; height: 4px; border-radius: 2px; }
-
-    @media (max-width: 1050px) {
-      .header-facts { display: none; }
-      .orientation { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .orientation-lead { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
-      .orientation-item:nth-child(3) { border-right: 0; }
-      .main-visual { grid-template-columns: 1fr; }
-      .canvas-panel { border-right: 0; border-bottom: 1px solid var(--line); }
-      .stage-aside .takeaway-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .point-grid { grid-template-columns: 1fr; }
-      .point-controls { border-right: 0; border-bottom: 1px solid var(--line); }
-      .facts-grid { grid-template-columns: repeat(3, 1fr); }
-      .experiment-fact:nth-child(3) { border-right: 0; }
-      .experiment-fact:nth-child(-n+3) { border-bottom: 1px solid var(--line); }
-      .architecture-flow { grid-template-columns: 1fr 22px 1fr 22px 1fr 22px 1fr; }
+      font-size: 12px;
     }
 
-    @media (max-width: 720px) {
-      .header-inner { min-height: auto; padding: 13px 0; }
-      h1 { font-size: 20px; }
-      .orientation { grid-template-columns: 1fr; }
-      .orientation-lead { grid-column: auto; }
-      .orientation-item { border-right: 0; border-bottom: 1px solid var(--line); }
-      .orientation-item:last-child { border-bottom: 0; }
-      .toolbar { align-items: stretch; flex-direction: column; }
-      .segmented { width: 100%; grid-template-columns: 1fr 1fr; }
-      .stage-button:nth-child(2) { border-right: 0; }
-      .stage-button:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-      .step-controls { justify-content: flex-end; }
-      .explanation-band { grid-template-columns: 1fr; }
-      .formula { max-width: none; }
-      .canvas-wrap { min-height: 470px; aspect-ratio: 4 / 5; }
-      .stage-aside .takeaway-list { grid-template-columns: 1fr; }
-      .section-title { align-items: flex-start; flex-direction: column; }
-      .tensor-table col:nth-child(3) { width: 43% !important; }
-      .point-segmented { grid-template-columns: 1fr; }
-      .point-button { border-right: 0; border-bottom: 1px solid var(--line); }
-      .point-button:last-child { border-bottom: 0; }
-      .point-state { grid-template-columns: 1fr; }
-      .mapping-grid { grid-template-columns: 1fr; }
-      .mapping-column:first-child { border-right: 0; border-bottom: 1px solid var(--line); }
-      .facts-grid { grid-template-columns: 1fr 1fr; }
-      .experiment-fact { border-bottom: 1px solid var(--line); }
-      .experiment-fact:nth-child(odd) { border-right: 1px solid var(--line); }
-      .experiment-fact:nth-child(even) { border-right: 0; }
-      .experiment-fact:last-child { grid-column: 1 / -1; border-bottom: 0; }
-      .architecture-flow { grid-template-columns: 1fr; }
-      .arch-arrow { transform: rotate(90deg); }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .swatch { width: 11px; height: 11px; border-radius: 2px; }
+
+    .architecture-wrap {
+      width: 100%;
+      overflow-x: auto;
+      background: #fbfcfc;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      min-width: 1120px;
+      height: auto;
+      aspect-ratio: 1440 / 710;
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    }
+
+    .figure-caption {
+      margin: 0;
+      padding: 13px 22px 15px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .figure-caption strong { color: var(--ink); }
+
+    .section {
+      margin-top: 20px;
+      overflow: hidden;
+    }
+
+    .section-heading { padding: 17px 22px 14px; border-bottom: 1px solid var(--line); }
+
+    .comparison {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .comparison article { padding: 20px 22px 22px; }
+    .comparison article + article { border-left: 1px solid var(--line); }
+    .comparison h3 { margin-bottom: 12px; }
+
+    .equation {
+      display: block;
+      padding: 13px 14px;
+      background: #f7f9fa;
+      border-left: 3px solid var(--existing);
+      color: #26343a;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .equation.dynamic { border-left-color: var(--state); }
+
+    .comparison p { margin: 12px 0 0; color: var(--muted); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid #e2e7e9;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th { background: #f7f9fa; color: #3c4a50; font-weight: 720; }
+    tbody tr:last-child td { border-bottom: 0; }
+    td:nth-child(2), td:nth-child(3) { white-space: nowrap; }
+
+    .notes {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .note { padding: 18px 22px 20px; }
+    .note + .note { border-left: 1px solid var(--line); }
+    .note p { margin: 7px 0 0; color: var(--muted); }
+    .note strong { color: var(--ink); }
+
+    @media (max-width: 820px) {
+      .header-inner, .figure-heading { align-items: flex-start; flex-direction: column; }
+      .legend { justify-content: flex-start; }
+      .comparison, .notes { grid-template-columns: 1fr; }
+      .comparison article + article, .note + .note { border-left: 0; border-top: 1px solid var(--line); }
+      .version { border-left: 0; border-top: 2px solid var(--existing); padding: 8px 0 0; }
+      .header-inner, main { width: min(100% - 24px, 1480px); }
+    }
+
+    @media print {
+      body { background: white; }
+      .header-inner, main { width: 100%; }
+      main { padding-top: 12px; }
+      .architecture-wrap { overflow: visible; }
+      svg { min-width: 0; }
+      .figure-card, .section { break-inside: avoid; }
     }
   </style>
 </head>
 <body>
-  <header class="app-header">
+  <header>
     <div class="header-inner">
       <div>
-        <p class="eyebrow">H1 动态 CFD · V0 架构说明</p>
-        <h1>相邻两帧 mesh 全变，流场怎样传给网络？</h1>
-        <p class="subtitle">固定空间点对齐原生 OpenFOAM 场，再用同一个一步算子连续推进</p>
+        <p class="eyebrow">Dynamic GeoPT for Robotics · Architecture V0</p>
+        <h1>从静态 Transolver 到动态流场一步推进器</h1>
+        <p class="subtitle">保留 GeoPT 的空间骨干与预训练参数，在输入嵌入层并行注入上一帧流场和运动边界，并将静态输出头替换为残差状态转移头。</p>
       </div>
-      <div class="header-facts" aria-label="实验规模">
-        <div class="header-fact"><strong>200</strong><span>复用 mesh 帧</span></div>
-        <div class="header-fact"><strong>16</strong><span>计划复算风况</span></div>
-        <div class="header-fact"><strong>[N,4]</strong><span>每帧网络状态</span></div>
-      </div>
+      <div class="version"><strong>V0 · Markov operator</strong>马尔可夫一步算子</div>
     </div>
   </header>
 
-  <main class="page">
-    <section class="orientation" aria-label="零基础说明">
-      <div class="orientation-lead">
-        <h2>先把任务说成人话</h2>
-        <p>已知机器人在第 t 帧周围的风，以及它下一步怎样移动，预测第 t+1 帧每个空间位置的风速和压力。</p>
-        <div class="shape-key mono">
-          <span>T=时间帧</span><span>B=批次</span><span>N=空间点数</span><span>C=物理量数</span>
+  <main>
+    <section class="figure-card" aria-labelledby="figure-title">
+      <div class="figure-heading">
+        <div>
+          <h2 id="figure-title">DynamicTransolver V0 总体架构</h2>
+          <p>蓝色模块继承静态 GeoPT；绿色、红色和金色模块为动态版本新增。</p>
+        </div>
+        <div class="legend" aria-label="图例">
+          <span><i class="swatch" style="background:var(--existing)"></i>继承的静态骨干</span>
+          <span><i class="swatch" style="background:var(--state)"></i>上一帧状态分支</span>
+          <span><i class="swatch" style="background:var(--boundary)"></i>运动边界分支</span>
+          <span><i class="swatch" style="background:var(--residual)"></i>动态残差输出</span>
         </div>
       </div>
-      <div class="orientation-item">
-        <h3>Mesh（计算网格）</h3>
-        <p>OpenFOAM 把机器人外部空气切成许多小单元。它不是机器人表面模型；每帧重建后，单元位置和编号都会变。</p>
+
+      <div class="architecture-wrap">
+        <svg viewBox="0 0 1440 710" role="img" aria-labelledby="diagram-title diagram-desc">
+          <title id="diagram-title">DynamicTransolver V0 架构图</title>
+          <desc id="diagram-desc">三路逐点输入投影相加后进入未修改的八层 Transolver 空间骨干，动态输出头预测下一帧相对上一帧的状态增量。</desc>
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#65747a"/>
+            </marker>
+            <marker id="arrowGold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#95620b"/>
+            </marker>
+          </defs>
+
+          <rect x="22" y="20" width="1396" height="670" rx="5" fill="#fff" stroke="#d6dde1"/>
+          <text x="54" y="58" font-size="13" font-weight="700" fill="#5f6d73">逐点输入 · POINT-WISE INPUTS</text>
+          <text x="446" y="58" font-size="13" font-weight="700" fill="#5f6d73">输入嵌入 · INPUT EMBEDDING</text>
+          <text x="793" y="58" font-size="13" font-weight="700" fill="#5f6d73">空间骨干 · SPATIAL BACKBONE</text>
+          <text x="1167" y="58" font-size="13" font-weight="700" fill="#5f6d73">状态更新 · STATE UPDATE</text>
+
+          <rect x="54" y="94" width="300" height="112" rx="5" fill="#eef3f9" stroke="#315a91" stroke-width="1.5"/>
+          <rect x="54" y="94" width="7" height="112" rx="3" fill="#315a91"/>
+          <text x="78" y="123" font-size="16" font-weight="750" fill="#172126">空间与静态条件</text>
+          <text x="78" y="149" font-size="13" fill="#315a91">query_xyz [B,N,3]</text>
+          <text x="78" y="171" font-size="13" fill="#315a91">static_fx [B,N,11]</text>
+          <text x="78" y="193" font-size="12" fill="#5f6d73">拼接后仍为原始 14 维 GeoPT 输入</text>
+
+          <rect x="54" y="262" width="300" height="100" rx="5" fill="#eaf6f2" stroke="#167665" stroke-width="1.5"/>
+          <rect x="54" y="262" width="7" height="100" rx="3" fill="#167665"/>
+          <text x="78" y="294" font-size="16" font-weight="750" fill="#172126">上一帧空间流场</text>
+          <text x="78" y="321" font-size="13" fill="#167665">previous_state [B,N,C]</text>
+          <text x="78" y="344" font-size="12" fill="#5f6d73">正式 SST：C=6，U/p/k/omega</text>
+
+          <rect x="54" y="418" width="300" height="116" rx="5" fill="#faefed" stroke="#b4493a" stroke-width="1.5"/>
+          <rect x="54" y="418" width="7" height="116" rx="3" fill="#b4493a"/>
+          <text x="78" y="449" font-size="16" font-weight="750" fill="#172126">运动边界条件</text>
+          <text x="78" y="476" font-size="13" fill="#b4493a">boundary_feat [B,N,8]</text>
+          <text x="78" y="499" font-size="12" fill="#5f6d73">SDF 变化、壁速、两帧 mask、Δt</text>
+          <text x="78" y="519" font-size="12" fill="#5f6d73">描述 t → t+1 的移动边界</text>
+
+          <rect x="430" y="105" width="250" height="80" rx="5" fill="#eef3f9" stroke="#315a91" stroke-width="1.5"/>
+          <text x="555" y="136" text-anchor="middle" font-size="15" font-weight="750" fill="#172126">原 GeoPT 首层</text>
+          <text x="555" y="162" text-anchor="middle" font-size="13" fill="#315a91">Linear(14, 512)</text>
+
+          <rect x="430" y="272" width="250" height="80" rx="5" fill="#eaf6f2" stroke="#167665" stroke-width="1.5"/>
+          <text x="555" y="303" text-anchor="middle" font-size="15" font-weight="750" fill="#172126">state_proj（状态投影）</text>
+          <text x="555" y="329" text-anchor="middle" font-size="13" fill="#167665">Linear(C, 512)，无偏置</text>
+
+          <rect x="430" y="436" width="250" height="80" rx="5" fill="#faefed" stroke="#b4493a" stroke-width="1.5"/>
+          <text x="555" y="467" text-anchor="middle" font-size="15" font-weight="750" fill="#172126">boundary_proj（边界投影）</text>
+          <text x="555" y="493" text-anchor="middle" font-size="13" fill="#b4493a">Linear(8, 512)，无偏置</text>
+
+          <line x1="354" y1="150" x2="430" y2="150" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <line x1="354" y1="312" x2="430" y2="312" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <line x1="354" y1="476" x2="430" y2="476" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+          <line x1="680" y1="145" x2="720" y2="286" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <line x1="680" y1="312" x2="716" y2="312" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <line x1="680" y1="476" x2="720" y2="338" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <circle cx="742" cy="312" r="25" fill="#fff" stroke="#56666d" stroke-width="1.8"/>
+          <text x="742" y="319" text-anchor="middle" font-size="24" fill="#172126">+</text>
+          <text x="742" y="358" text-anchor="middle" font-size="11" fill="#5f6d73">[B,N,512]</text>
+
+          <line x1="767" y1="312" x2="806" y2="312" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <rect x="806" y="252" width="164" height="120" rx="5" fill="#eef3f9" stroke="#315a91" stroke-width="1.5"/>
+          <text x="888" y="281" text-anchor="middle" font-size="14" font-weight="750" fill="#172126">原预处理后半段</text>
+          <text x="888" y="309" text-anchor="middle" font-size="13" fill="#315a91">GELU</text>
+          <text x="888" y="334" text-anchor="middle" font-size="13" fill="#315a91">Linear(512,256)</text>
+          <text x="888" y="356" text-anchor="middle" font-size="11" fill="#5f6d73">+ placeholder</text>
+
+          <line x1="970" y1="312" x2="1002" y2="312" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <rect x="1002" y="192" width="202" height="240" rx="5" fill="#f1eef8" stroke="#554582" stroke-width="1.5"/>
+          <text x="1103" y="225" text-anchor="middle" font-size="16" font-weight="750" fill="#172126">8 × Transolver block</text>
+          <text x="1103" y="250" text-anchor="middle" font-size="12" fill="#554582">空间骨干参数保持不变</text>
+          <rect x="1026" y="275" width="154" height="48" rx="4" fill="#fff" stroke="#998db7"/>
+          <text x="1103" y="296" text-anchor="middle" font-size="12" font-weight="700" fill="#172126">Physics-Attention</text>
+          <text x="1103" y="314" text-anchor="middle" font-size="10" fill="#5f6d73">slice → attention → deslice</text>
+          <rect x="1026" y="340" width="154" height="48" rx="4" fill="#fff" stroke="#998db7"/>
+          <text x="1103" y="361" text-anchor="middle" font-size="12" font-weight="700" fill="#172126">Point-wise MLP</text>
+          <text x="1103" y="379" text-anchor="middle" font-size="10" fill="#5f6d73">residual connection</text>
+          <text x="1103" y="414" text-anchor="middle" font-size="11" fill="#554582">[B,N,256] → [B,N,256]</text>
+
+          <line x1="1204" y1="312" x2="1237" y2="312" stroke="#65747a" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <rect x="1237" y="250" width="150" height="124" rx="5" fill="#fbf3df" stroke="#95620b" stroke-width="1.5"/>
+          <text x="1312" y="279" text-anchor="middle" font-size="14" font-weight="750" fill="#172126">动态输出头</text>
+          <text x="1312" y="305" text-anchor="middle" font-size="12" fill="#95620b">LayerNorm(256)</text>
+          <text x="1312" y="328" text-anchor="middle" font-size="12" fill="#95620b">Linear(256,C)</text>
+          <text x="1312" y="354" text-anchor="middle" font-size="12" font-weight="700" fill="#172126">ΔY [B,N,C]</text>
+
+          <path d="M 1312 374 L 1312 404 L 1161 404 L 1161 436" fill="none" stroke="#95620b" stroke-width="2" marker-end="url(#arrowGold)"/>
+          <path d="M 205 362 L 205 650 L 1368 650 L 1368 520 L 1161 520 L 1161 487" fill="none" stroke="#167665" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <circle cx="1161" cy="462" r="25" fill="#fff" stroke="#95620b" stroke-width="1.8"/>
+          <text x="1161" y="469" text-anchor="middle" font-size="24" fill="#172126">+</text>
+          <rect x="1212" y="424" width="175" height="76" rx="5" fill="#fbf3df" stroke="#95620b" stroke-width="1.5"/>
+          <text x="1299" y="453" text-anchor="middle" font-size="14" font-weight="750" fill="#172126">next_state</text>
+          <text x="1299" y="478" text-anchor="middle" font-size="12" fill="#95620b">Ŷ(t+1) [B,N,C]</text>
+          <line x1="1186" y1="462" x2="1212" y2="462" stroke="#95620b" stroke-width="2" marker-end="url(#arrowGold)"/>
+
+          <rect x="774" y="530" width="556" height="102" rx="5" fill="#fff" stroke="#a99fc3" stroke-dasharray="5 4"/>
+          <text x="798" y="558" font-size="13" font-weight="750" fill="#554582">Transolver 内部 token 机制不变</text>
+          <text x="798" y="583" font-size="12" fill="#3f4d53">[B,N,256] → slice tokens [B,H,S,256/H] → Physics-Attention → [B,N,256]</text>
+          <text x="798" y="607" font-size="12" fill="#5f6d73">H=8 heads（注意力头），S=32 slices（物理切片）；每次 forward 重新生成，不是跨帧 summary token。</text>
+
+          <rect x="54" y="562" width="530" height="78" rx="5" fill="#f7f9fa" stroke="#cfd7db"/>
+          <text x="78" y="590" font-size="13" font-weight="750" fill="#172126">核心状态转移</text>
+          <text x="78" y="617" font-size="14" fill="#26343a">Ŷ(t+1) = Y(t) + ΔYθ(X(t+1), Y(t), B(t→t+1))</text>
+        </svg>
       </div>
-      <div class="orientation-item">
-        <h3>流场 <code>[N,4]</code></h3>
-        <p>这不是一张图片，而是 N 个固定三维坐标；每个点保存 <code>Ux、Uy、Uz、p</code> 四个数，即风速三分量和压力。</p>
+      <p class="figure-caption"><strong>图 1.</strong> V0 不修改 Transolver block 或 Physics-Attention。修改集中在输入嵌入和输出头：新增两条投影分支，在原始 512 维预激活空间求和；骨干输出预测状态增量，再与上一帧状态相加。</p>
+    </section>
+
+    <section class="section">
+      <div class="section-heading">
+        <h2>静态算子与动态算子的精确差异</h2>
+        <p>两者共享同一套逐点空间表示和八层 Transolver 空间交互。</p>
       </div>
-      <div class="orientation-item">
-        <h3>模型学什么</h3>
-        <p>Dynamic Transolver 学同一个“一步推进规则”。把它反复调用，才得到一整段随时间变化的风场。</p>
+      <div class="comparison">
+        <article>
+          <h3>静态 GeoPT / Transolver</h3>
+          <code class="equation">H = Backbone(Preprocess([query_xyz, static_fx]))<br>Y = StaticHead(H)</code>
+          <p>输入描述当前几何与来流条件，模型直接输出该条件下的稳态场；没有上一帧状态，也没有移动边界。</p>
+        </article>
+        <article>
+          <h3>DynamicTransolver V0</h3>
+          <code class="equation dynamic">Z = Wbase·[query_xyz,static_fx] + Wstate·Y(t) + Wboundary·B(t→t+1)<br>Ŷ(t+1) = Y(t) + DynamicHead(Backbone(Z))</code>
+          <p>静态 14 维分支保持不变；动态信息通过独立投影加入相同的 512 维隐空间，因此可以复用原 GeoPT 骨干权重。</p>
+        </article>
       </div>
     </section>
 
-    <div class="toolbar">
-      <div class="segmented" role="tablist" aria-label="数据流阶段">
-        <button class="stage-button" role="tab" data-stage="native"><span class="stage-number">1</span>原生 Mesh</button>
-        <button class="stage-button" role="tab" data-stage="align"><span class="stage-number">2</span>固定点对齐</button>
-        <button class="stage-button" role="tab" data-stage="v0"><span class="stage-number">3</span>V0 一步推进</button>
-        <button class="stage-button" role="tab" data-stage="rollout"><span class="stage-number">4</span>多步与风况</button>
+    <section class="section">
+      <div class="section-heading">
+        <h2>一次 forward（前向计算）的张量合同</h2>
+        <p><code>B</code> 为 batch（批次），<code>N</code> 为空间点数，<code>C</code> 为状态通道数。</p>
       </div>
-      <div class="step-controls">
-        <button class="icon-button" id="prevStage" aria-label="上一阶段" title="上一阶段">←</button>
-        <span class="step-label" id="stepLabel">1 / 4</span>
-        <button class="icon-button" id="nextStage" aria-label="下一阶段" title="下一阶段">→</button>
-      </div>
-    </div>
-
-    <section class="explanation-band" aria-live="polite">
-      <div>
-        <h2 id="stageTitle"></h2>
-        <p id="stageDescription"></p>
-      </div>
-      <div class="formula mono" id="stageFormula"></div>
+      <table>
+        <thead>
+          <tr><th>参数</th><th>形状</th><th>角色</th><th>是否新增</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>query_xyz</code></td><td><code>[B,N,3]</code></td><td>标准化空间坐标</td><td>否</td></tr>
+          <tr><td><code>static_fx</code></td><td><code>[B,N,11]</code></td><td>标准化坐标、SDF/marker、最近表面法向、来流方向、标准化速度</td><td>否</td></tr>
+          <tr><td><code>previous_state</code></td><td><code>[B,N,C]</code></td><td>时刻 t 的完整空间流场；正式 SST 使用 <code>C=6</code></td><td>是</td></tr>
+          <tr><td><code>boundary_feat</code></td><td><code>[B,N,8]</code></td><td>从 t 到 t+1 的 SDF 变化、移动壁速、流体 mask 与时间步长</td><td>是</td></tr>
+          <tr><td><code>next_state</code></td><td><code>[B,N,C]</code></td><td>预测的 t+1 空间流场</td><td>新输出合同</td></tr>
+        </tbody>
+      </table>
     </section>
 
-    <section class="main-visual">
-      <div class="canvas-panel">
-        <div class="panel-heading">
-          <h2 id="canvasTitle"></h2>
-          <span id="canvasCaption"></span>
-        </div>
-        <div class="canvas-wrap">
-          <canvas id="flowCanvas"></canvas>
-        </div>
-        <div class="legend" id="canvasLegend"></div>
+    <section class="section">
+      <div class="section-heading">
+        <h2>设计边界</h2>
       </div>
-      <aside class="stage-aside">
-        <h2>这一阶段只记住</h2>
-        <div class="takeaway-list" id="takeawayList"></div>
-        <div class="stage-status" id="stageStatus"></div>
-      </aside>
-    </section>
-
-    <section class="section-band">
-      <div class="section-inner">
-        <div class="section-title">
-          <h2>从 OpenFOAM 文件到一次模型调用</h2>
-          <p>完整轨迹有 T 维；V0 每次 forward 只推进一步</p>
-        </div>
-        <table class="tensor-table">
-          <colgroup><col style="width:20%"><col style="width:22%"><col style="width:38%"><col style="width:20%"></colgroup>
-          <thead><tr><th>张量</th><th>形状</th><th>含义</th><th>在哪一步使用</th></tr></thead>
-          <tbody>
-            <tr><td><code>native_state_t</code></td><td><code>[n_t,4]</code></td><td>第 t 个原生 mesh 上的 <code>[Ux,Uy,Uz,p]</code></td><td>仅在 CFD/导出层</td></tr>
-            <tr><td><code>points_world_m</code></td><td><code>[N,3]</code></td><td>计划由所有 200 帧和 16 个风况共享的世界坐标点 P</td><td>固定空间对齐</td></tr>
-            <tr><td><code>state_raw</code></td><td><code>[T,N,4]</code></td><td>一个风况的完整轨迹；计划 <code>T=200</code></td><td>磁盘 HDF5</td></tr>
-            <tr><td><code>static_fx</code></td><td><code>[T,N,11]</code></td><td>逐帧坐标、SDF、法向、来流方向和速度</td><td>几何/风况输入</td></tr>
-            <tr><td><code>boundary_feat</code></td><td><code>[T-1,N,8]</code></td><td>SDF 变化、壁速、两帧 fluid mask 和 Δt</td><td>运动边界输入</td></tr>
-            <tr><td><code>previous_state</code></td><td><code>[B,N,4]</code></td><td>真实上一帧或上一轮预测的统一空间流场</td><td>一次 V0 forward</td></tr>
-            <tr><td><code>next_state</code></td><td><code>[B,N,4]</code></td><td>预测的下一帧统一空间流场</td><td>输出并反馈</td></tr>
-          </tbody>
-        </table>
+      <div class="notes">
+        <article class="note">
+          <h3>14 维没有被替换</h3>
+          <p>原 <code>Linear(14,512)</code> 的形状与参数保持不变。若直接把输入层改成 <code>Linear(14+C+8,512)</code>，原 checkpoint 的首层权重将无法严格加载。</p>
+        </article>
+        <article class="note">
+          <h3>没有新增 summary token（汇总令牌）</h3>
+          <p>V0 使用 point-wise channel injection（逐点通道注入）。上一帧流场和边界运动都保留 <code>N</code> 个空间位置，不先压缩成单一全局令牌。</p>
+        </article>
+        <article class="note">
+          <h3>零初始化保持稳定起点</h3>
+          <p><code>state_proj</code>、<code>boundary_proj</code> 和动态输出头从零初始化，因此初始模型严格满足 <code>Ŷ(t+1)=Y(t)</code>，即 persistence baseline（保持不变基线）。</p>
+        </article>
       </div>
-
-      <div class="point-grid">
-        <div class="point-controls">
-          <div class="section-title">
-            <h2>固定点 Pᵢ 的三种身份</h2>
-            <p>机器人运动时，点不动，fluid mask 改变</p>
-          </div>
-          <div class="point-segmented" role="tablist" aria-label="空间点身份">
-            <button class="point-button" role="tab" data-point="common">共同流体点</button>
-            <button class="point-button" role="tab" data-point="exposed">新暴露流体点</button>
-            <button class="point-button" role="tab" data-point="covered">新进入固体点</button>
-          </div>
-        </div>
-        <div class="point-details">
-          <div class="section-title">
-            <h2 id="pointTitle"></h2>
-            <p class="mono" id="pointFormula"></p>
-          </div>
-          <div id="pointDescription"></div>
-          <div class="point-state" id="pointState"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section-band">
-      <div class="section-inner">
-        <div class="section-title">
-          <h2>两个“映射”解决的是不同问题</h2>
-          <p>一个生成连续 CFD 真值，一个给神经网络统一坐标</p>
-        </div>
-      </div>
-      <div class="mapping-grid">
-        <div class="mapping-column">
-          <h3>Conservative remap（守恒重映射）</h3>
-          <p>发生在 OpenFOAM 真值管线内部。把上一 mesh 的 U/p 映射到下一 mesh，并结合 GCL、壁速和 PIMPLE 继续求解。</p>
-          <div class="mapping-flow mono">M_t + CFD state_t → M_t+1 + remapped state_t → solve → truth_t+1</div>
-        </div>
-        <div class="mapping-column">
-          <h3>Eulerian interpolation（欧拉固定点插值）</h3>
-          <p>发生在训练数据导出阶段。把每个已经完成的 CFD endpoint 插值到同一组 P，使网络得到固定 N。</p>
-          <div class="mapping-flow mono">M_t + truth_t → P + Y_t[P] &nbsp;&nbsp; shape=[N,4]</div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section-band">
-      <div class="section-inner">
-        <div class="section-title">
-          <h2>当前实验边界</h2>
-          <p>固定 H1 动作，只验证未见风况；legacy mesh 不等于高保真 CFD</p>
-        </div>
-      </div>
-      <div class="facts-grid">
-        <div class="experiment-fact"><strong>200</strong><span>已有 5 ms legacy mesh 帧</span></div>
-        <div class="experiment-fact"><strong>199</strong><span>每个风况的顺序推进区间</span></div>
-        <div class="experiment-fact"><strong>计划 16</strong><span>待复算完整风况轨迹</span></div>
-        <div class="experiment-fact"><strong>10 / 2 / 4</strong><span>计划训练 / 验证 / 测试风况</span></div>
-        <div class="experiment-fact"><strong>计划 3,184</strong><span>总一步转移样本</span></div>
-      </div>
-    </section>
-
-    <section class="section-band">
-      <div class="section-inner">
-        <div class="section-title">
-          <h2>V0 为什么还能加载 GeoPT 权重</h2>
-          <p>保持 14 维空间骨干入口；动态信息通过独立投影在第一个 GELU 前融合</p>
-        </div>
-      </div>
-      <div class="architecture-flow">
-        <div class="arch-node" style="--item-color:var(--blue)"><strong>GeoPT base</strong><span><code>query_xyz(3)+static_fx(11) → 512</code></span></div>
-        <div class="arch-arrow">+</div>
-        <div class="arch-node" style="--item-color:var(--green)"><strong>上一帧流场</strong><span><code>state_proj: 4 → 512</code></span></div>
-        <div class="arch-arrow">+</div>
-        <div class="arch-node" style="--item-color:var(--coral)"><strong>运动边界</strong><span><code>boundary_proj: 8 → 512</code></span></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node" style="--item-color:#37464d"><strong>8× Transolver</strong><span><code>ΔY[4]；加载 165/169 个骨干张量</code></span></div>
-      </div>
-      <div class="future-note">当前 V0 没有 summary token。每层的 slice tokens <span class="mono">[B,8,32,32]</span> 是临时空间聚合，不跨帧保存；只有 V0 长滚动证明记忆不足后，才讨论 V1 motion tokens 或 V2 persistent latent。</div>
     </section>
   </main>
-
-  <script>
-    const COLORS = {
-      ink: "#172126", muted: "#617078", line: "#cbd4d9", grid: "#e8edef",
-      blue: "#2459c4", green: "#087f68", coral: "#c94f3d",
-      amber: "#9a6500", violet: "#6950a1", surface: "#ffffff", alt: "#f8fafb"
-    };
-
-    const stages = [
-      {
-        id: "native",
-        title: "原生 CFD mesh 每帧都不同，数组下标不能传递物理状态",
-        description: "机器人姿态变化后重新网格化，单元数量、位置和编号都会变化；mesh_t 的 cell i 与 mesh_t+1 的 cell i 没有物理对应关系。",
-        formula: "M_t ≠ M_t+1；cell_i^t ≠ cell_i^(t+1)",
-        canvasTitle: "两个原生 OpenFOAM mesh",
-        canvasCaption: "变量 n_t 与 n_t+1 不要求相等",
-        takeaways: [
-          ["原生状态", "U/p/k/omega 存在各自 mesh 上，形状分别为 [n_t,6] 与 [n_t+1,6]", "green"],
-          ["错误做法", "按相同数组下标传递，会把不同世界位置误认为同一个点", "coral"],
-          ["真正缺少的东西", "不是 RNN，而是跨 mesh 的空间坐标对齐", "amber"]
-        ],
-        status: "现有 legacy 轨迹只用于诊断；正式 H1/G1 SST 轨迹仍需按新门禁生成。",
-        legend: [["green", "原生 U/p 场"], ["coral", "不对应的 cell index"], ["ink", "变化 mesh"]]
-      },
-      {
-        id: "align",
-        title: "把每帧 CFD 场插值到同一个 Eulerian point bank（欧拉固定点库）",
-        description: "每台机器人先在世界坐标中固定 N 个点 P。每个 mesh 都向 P 导出场，因此正式帧都变成相同的 [N,6]，网络不再接触原生 cell 编号。",
-        formula: "I_t(M_t,Y_t) → Y_t[P] ∈ R^(N×6)",
-        canvasTitle: "不同 mesh，共用同一组空间点 P",
-        canvasCaption: "同一机器人的 P 在所有帧和步态中完全不动",
-        takeaways: [
-          ["固定坐标", "points_world_m 的形状始终是 [N,3]", "blue"],
-          ["统一状态", "正式帧 state_t[P] 是 [N,6]=[Ux,Uy,Uz,p,k,omega]", "green"],
-          ["移动边界", "SDF 和 fluid_mask 随机器人姿态变化，而点 P 不动", "coral"],
-          ["点数层级", "严格嵌套 30k/70k/120k/250k", "amber"]
-        ],
-        status: "固定点库重点覆盖运动扫掠区、近壁区和尾流；valid_mask 排除插值无效点。",
-        legend: [["blue", "固定点 P"], ["green", "流体点"], ["coral", "机器人内部点"], ["amber", "新暴露点"]]
-      },
-      {
-        id: "v0",
-        title: "V0 在固定点 P 上学习一步状态转移，而不是直接处理变化 mesh",
-        description: "上一帧完整流场、下一帧几何和 t→t+1 的运动边界逐点输入；模型预测 ΔY，再与上一状态相加。",
-        formula: "Y_hat_(t+1)[P] = Y_t[P] + ΔY_θ(Y_t,G_t,G_(t+1),V_wall,Δt)",
-        canvasTitle: "一次 Dynamic Transolver V0 forward",
-        canvasCaption: "正式 SST 输入 14+6+8 通道，三路独立投影",
-        takeaways: [
-          ["空间/几何", "query_xyz[3] + static_fx[11] 保留 GeoPT 14 维入口", "blue"],
-          ["上一流场", "previous_state [B,N,6] 第一次真正作为模型输入", "green"],
-          ["边界运动", "boundary_feat [B,N,8] 描述 SDF 变化、壁速、mask 和 Δt", "coral"],
-          ["输出", "next_state [B,N,6] 可直接作为下一步 previous_state", "amber"]
-        ],
-        status: "V0、HDF5、一步训练和 rollout 已通过合成测试；12 条正式 SST CFD 尚未生成。",
-        legend: [["blue", "GeoPT base"], ["green", "上一帧状态"], ["coral", "运动边界"], ["ink", "Transolver 空间骨干"]]
-      },
-      {
-        id: "rollout",
-        title: "同一个一步算子重复调用，形成完整步态周期 rollout（滚动预测）",
-        description: "每条测试轨迹只在第一帧使用 CFD 真值，之后把模型预测反馈给下一步。完整步态轨迹作为一个 split 单元，不能按帧拆分。",
-        formula: "Y_0 → F_θ → Y_hat_1 → F_θ → … → Y_hat_(T-1)",
-        canvasTitle: "H1/G1 共 12 条完整步态轨迹",
-        canvasCaption: "8 条训练、2 条验证、2 条完全留出测试",
-        takeaways: [
-          ["单条轨迹", "平滑启动后保留一个完整步态周期", "green"],
-          ["正式数据", "H1 与 G1 各 4 train / 1 val / 1 test", "blue"],
-          ["无泄漏划分", "同一轨迹的全部帧只能属于一个 split", "coral"],
-          ["比较对象", "persistence、GeoPT 初始化、同架构 from-scratch", "violet"]
-        ],
-        status: "只验证固定来流下、H1/G1 已知机器人族内的未见步态参数，不证明新风况或跨机器人泛化。",
-        legend: [["green", "训练轨迹 8"], ["amber", "验证轨迹 2"], ["violet", "测试轨迹 2"], ["coral", "预测反馈"]]
-      }
-    ];
-
-    const pointModes = {
-      common: {
-        title: "共同流体点：学习相对上一帧的增量",
-        formula: "fluid_t=1, fluid_(t+1)=1",
-        description: "同一个固定坐标在两帧中都属于流体。上一帧状态有效，模型以 persistence（保持不变）为基线学习 ΔY。",
-        states: [["previous_state", "encode(Y_t[P_i])", "green"], ["target", "encode(Y_(t+1)[P_i])", "blue"], ["loss", "weighted residual loss", "amber"]]
-      },
-      exposed: {
-        title: "新暴露流体点：上一帧没有流体值",
-        formula: "fluid_t=0, fluid_(t+1)=1",
-        description: "机器人离开这个固定坐标后，它从固体变成流体。previous_state 置零，模型依靠下一帧 SDF、法向、壁速和周围流场预测绝对标准化状态。",
-        states: [["previous_state", "0", "coral"], ["target", "encode(Y_(t+1)[P_i])", "blue"], ["loss", "included", "amber"]]
-      },
-      covered: {
-        title: "新进入固体点：下一帧不再监督体场",
-        formula: "fluid_t=1, fluid_(t+1)=0",
-        description: "机器人覆盖这个固定坐标后，下一帧不存在流体真值。模型可以产生数值，但该点由 loss_mask 排除，不影响体场 loss。",
-        states: [["previous_state", "encode(Y_t[P_i])", "green"], ["target", "not a fluid state", "coral"], ["loss", "masked out", "coral"]]
-      }
-    };
-
-    let stageIndex = 1;
-    let pointMode = "common";
-    const canvas = document.getElementById("flowCanvas");
-
-    function color(name) { return COLORS[name] || name; }
-
-    function setupCanvas() {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const width = Math.max(1, Math.round(rect.width * dpr));
-      const height = Math.max(1, Math.round(rect.height * dpr));
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-      const ctx = canvas.getContext("2d");
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      return {ctx, width: rect.width, height: rect.height};
-    }
-
-    function text(ctx, value, x, y, size = 12, fill = COLORS.ink, align = "left", weight = 500) {
-      ctx.save();
-      ctx.fillStyle = fill;
-      ctx.font = `${weight} ${size}px Inter, system-ui, sans-serif`;
-      ctx.textAlign = align;
-      ctx.textBaseline = "middle";
-      ctx.fillText(value, x, y);
-      ctx.restore();
-    }
-
-    function box(ctx, x, y, w, h, stroke, fill = COLORS.surface, label = "", sub = "") {
-      ctx.save();
-      ctx.fillStyle = fill; ctx.strokeStyle = stroke; ctx.lineWidth = 1.2;
-      ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = stroke; ctx.fillRect(x, y, 4, h);
-      ctx.restore();
-      if (label) text(ctx, label, x + 12, y + h * .38, 11, COLORS.ink, "left", 700);
-      if (sub) text(ctx, sub, x + 12, y + h * .68, 9, COLORS.muted);
-    }
-
-    function arrow(ctx, x1, y1, x2, y2, stroke = COLORS.muted, dashed = false) {
-      const angle = Math.atan2(y2 - y1, x2 - x1);
-      ctx.save();
-      ctx.strokeStyle = stroke; ctx.fillStyle = stroke; ctx.lineWidth = 1.5;
-      if (dashed) ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - 7 * Math.cos(angle - .48), y2 - 7 * Math.sin(angle - .48));
-      ctx.lineTo(x2 - 7 * Math.cos(angle + .48), y2 - 7 * Math.sin(angle + .48));
-      ctx.closePath(); ctx.fill();
-      ctx.restore();
-    }
-
-    function drawMesh(ctx, x, y, w, h, variant, label) {
-      ctx.save();
-      ctx.fillStyle = "#f7f9fa"; ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 1.2;
-      ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
-      const cols = variant === 0 ? 6 : 8;
-      const rows = variant === 0 ? 5 : 6;
-      ctx.strokeStyle = COLORS.line; ctx.lineWidth = .8;
-      for (let r = 0; r <= rows; r++) {
-        const yy = y + r * h / rows;
-        ctx.beginPath();
-        for (let c = 0; c <= cols; c++) {
-          const xx = x + c * w / cols;
-          const jitter = (r > 0 && r < rows && c > 0 && c < cols) ? Math.sin((c + 1) * (r + 2) * (variant + 1)) * 4 : 0;
-          if (c === 0) ctx.moveTo(xx, yy + jitter); else ctx.lineTo(xx, yy + jitter);
-        }
-        ctx.stroke();
-      }
-      for (let c = 0; c <= cols; c++) {
-        const xx = x + c * w / cols;
-        ctx.beginPath(); ctx.moveTo(xx, y); ctx.lineTo(xx + Math.sin(c * 1.7 + variant) * 5, y + h); ctx.stroke();
-      }
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          if ((r + c + variant) % 2 === 0) {
-            ctx.beginPath();
-            ctx.moveTo(x + c * w / cols, y + r * h / rows);
-            ctx.lineTo(x + (c + 1) * w / cols, y + (r + 1) * h / rows);
-            ctx.stroke();
-          }
-        }
-      }
-      ctx.restore();
-      text(ctx, label, x + w / 2, y - 14, 11, COLORS.ink, "center", 700);
-      for (let i = 0; i < 18; i++) {
-        const px = x + 10 + ((i * 37 + variant * 17) % Math.max(12, w - 20));
-        const py = y + 10 + ((i * 29 + variant * 13) % Math.max(12, h - 20));
-        ctx.fillStyle = i % 4 === 0 ? COLORS.amber : COLORS.green;
-        ctx.globalAlpha = .72; ctx.beginPath(); ctx.arc(px, py, 2.3, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    function drawRobotMask(ctx, cx, cy, scale, phase, fill = COLORS.coral) {
-      ctx.save();
-      ctx.strokeStyle = fill; ctx.fillStyle = fill; ctx.lineWidth = Math.max(4, scale * .18);
-      ctx.lineCap = "round";
-      ctx.beginPath(); ctx.arc(cx, cy - 2.5 * scale, .42 * scale, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(cx, cy - 2 * scale); ctx.lineTo(cx, cy + .15 * scale); ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 1.5 * scale); ctx.lineTo(cx - 1.25 * scale, cy - 1.15 * scale + phase * scale);
-      ctx.moveTo(cx, cy - 1.5 * scale); ctx.lineTo(cx + 1.25 * scale, cy - 1.15 * scale - phase * scale);
-      ctx.moveTo(cx, cy); ctx.lineTo(cx - .75 * scale, cy + 1.6 * scale + phase * scale);
-      ctx.moveTo(cx, cy); ctx.lineTo(cx + .75 * scale, cy + 1.6 * scale - phase * scale);
-      ctx.stroke(); ctx.restore();
-    }
-
-    function clearCanvas(ctx, width, height) {
-      ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = "#fbfcfd"; ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = COLORS.grid; ctx.lineWidth = 1;
-      const spacing = 34;
-      for (let x = spacing; x < width; x += spacing) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
-      for (let y = spacing; y < height; y += spacing) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
-    }
-
-    function drawNative(ctx, width, height) {
-      const mobile = width < 620;
-      if (mobile) {
-        const w = width * .72, h = height * .27, x = width * .14;
-        drawMesh(ctx, x, 62, w, h, 0, "mesh_t · n_t cells");
-        drawMesh(ctx, x, height * .60, w, h, 1, "mesh_t+1 · n_t+1 cells");
-        text(ctx, "cell i", x + w * .34, 62 + h * .48, 10, COLORS.coral, "center", 700);
-        text(ctx, "cell i", x + w * .66, height * .60 + h * .55, 10, COLORS.coral, "center", 700);
-        arrow(ctx, width / 2, 62 + h + 18, width / 2, height * .60 - 18, COLORS.coral, true);
-        text(ctx, "不是同一世界位置", width / 2, height * .48, 11, COLORS.coral, "center", 700);
-      } else {
-        const w = width * .34, h = height * .56, y = height * .24;
-        drawMesh(ctx, width * .08, y, w, h, 0, "mesh_t · [n_t,6]");
-        drawMesh(ctx, width * .58, y, w, h, 1, "mesh_t+1 · [n_t+1,6]");
-        text(ctx, "cell i", width * .08 + w * .35, y + h * .5, 10, COLORS.coral, "center", 700);
-        text(ctx, "cell i", width * .58 + w * .68, y + h * .58, 10, COLORS.coral, "center", 700);
-        arrow(ctx, width * .44, height * .52, width * .56, height * .52, COLORS.coral, true);
-        text(ctx, "index 不对应", width * .5, height * .45, 11, COLORS.coral, "center", 700);
-      }
-    }
-
-    function drawPointBank(ctx, x, y, w, h, phase) {
-      ctx.save();
-      ctx.strokeStyle = COLORS.lineStrong || "#aab6bc"; ctx.strokeRect(x, y, w, h);
-      for (let r = 0; r < 10; r++) {
-        for (let c = 0; c < 12; c++) {
-          const px = x + 10 + c * (w - 20) / 11;
-          const py = y + 10 + r * (h - 20) / 9;
-          const body = Math.abs(px - (x + w * .48)) < w * .14 && Math.abs(py - (y + h * .5)) < h * .3;
-          let fill = body ? COLORS.coral : COLORS.green;
-          if ((c === 4 + phase || c === 5 + phase) && r > 3 && r < 7) fill = COLORS.amber;
-          ctx.fillStyle = fill; ctx.globalAlpha = body ? .72 : .58;
-          ctx.beginPath(); ctx.arc(px, py, 2, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      ctx.globalAlpha = 1;
-      drawRobotMask(ctx, x + w * .48, y + h * .56, Math.min(w, h) * .08, phase ? .35 : -.25, COLORS.ink);
-      ctx.restore();
-    }
-
-    function drawAlign(ctx, width, height) {
-      const mobile = width < 620;
-      if (mobile) {
-        const mw = width * .55, mh = height * .19, mx = width * .225;
-        drawMesh(ctx, mx, 52, mw, mh, 0, "native mesh_t");
-        arrow(ctx, width / 2, 52 + mh + 12, width / 2, height * .39 - 12, COLORS.blue);
-        drawPointBank(ctx, width * .09, height * .39, width * .82, height * .27, 0);
-        text(ctx, "固定 P · Y_t[P] [N,6]", width / 2, height * .37, 11, COLORS.blue, "center", 700);
-        arrow(ctx, width / 2, height * .66 + 12, width / 2, height * .78 - 12, COLORS.blue);
-        drawMesh(ctx, mx, height * .78, mw, mh, 1, "native mesh_t+1");
-      } else {
-        const meshW = width * .23, meshH = height * .44, meshY = height * .31;
-        drawMesh(ctx, width * .04, meshY, meshW, meshH, 0, "native mesh_t");
-        drawMesh(ctx, width * .73, meshY, meshW, meshH, 1, "native mesh_t+1");
-        const bankX = width * .34, bankY = height * .23, bankW = width * .32, bankH = height * .58;
-        drawPointBank(ctx, bankX, bankY, bankW, bankH, 0);
-        arrow(ctx, width * .28, height * .52, bankX - 8, height * .52, COLORS.blue);
-        arrow(ctx, width * .72, height * .52, bankX + bankW + 8, height * .52, COLORS.blue);
-        text(ctx, "插值 I_t", width * .305, height * .46, 10, COLORS.blue, "center", 700);
-        text(ctx, "插值 I_t+1", width * .695, height * .46, 10, COLORS.blue, "center", 700);
-        text(ctx, "同一组 P [N,3]", width * .5, bankY - 14, 11, COLORS.blue, "center", 700);
-        text(ctx, "两帧都得到 [N,6]", width * .5, bankY + bankH + 16, 11, COLORS.green, "center", 700);
-      }
-    }
-
-    function drawV0(ctx, width, height) {
-      const mobile = width < 620;
-      if (mobile) {
-        const x = width * .12, w = width * .76, h = 52;
-        box(ctx, x, 30, w, h, COLORS.blue, COLORS.surface, "GeoPT base 14", "query_xyz[3] + static_fx[11]");
-        box(ctx, x, 92, w, h, COLORS.green, COLORS.surface, "previous_state 6", "[Ux,Uy,Uz,p,k,omega]_t");
-        box(ctx, x, 154, w, h, COLORS.coral, COLORS.surface, "boundary_feat 8", "SDF、壁速、mask、Δt");
-        arrow(ctx, width / 2, 210, width / 2, 242, COLORS.muted);
-        box(ctx, x, 246, w, 60, COLORS.ink, "#f1f4f5", "三路投影相加 → GELU", "[B,N,512] → [B,N,256]");
-        arrow(ctx, width / 2, 310, width / 2, 340, COLORS.muted);
-        box(ctx, x, 344, w, 64, COLORS.ink, "#f1f4f5", "8 × Transolver blocks", "Physics-Attention 空间交互");
-        arrow(ctx, width / 2, 412, width / 2, 442, COLORS.muted);
-        box(ctx, x, 446, w, 58, COLORS.amber, COLORS.surface, "ΔY [B,N,6]", "Y_hat_t+1 = Y_t + ΔY");
-      } else {
-        const inputX = width * .035, inputW = width * .25, h = 64;
-        box(ctx, inputX, height * .19, inputW, h, COLORS.blue, COLORS.surface, "GeoPT base 14", "query_xyz[3] + static_fx[11]");
-        box(ctx, inputX, height * .41, inputW, h, COLORS.green, COLORS.surface, "previous_state 6", "[B,N,6]");
-        box(ctx, inputX, height * .63, inputW, h, COLORS.coral, COLORS.surface, "boundary_feat 8", "[B,N,8]");
-        const mergeX = width * .37, mergeY = height * .38, mergeW = width * .2, mergeH = height * .24;
-        box(ctx, mergeX, mergeY, mergeW, mergeH, COLORS.ink, "#f1f4f5", "投影相加", "512 → GELU → 256");
-        arrow(ctx, inputX + inputW + 6, height * .19 + h / 2, mergeX - 7, mergeY + mergeH * .3, COLORS.blue);
-        arrow(ctx, inputX + inputW + 6, height * .41 + h / 2, mergeX - 7, mergeY + mergeH * .5, COLORS.green);
-        arrow(ctx, inputX + inputW + 6, height * .63 + h / 2, mergeX - 7, mergeY + mergeH * .7, COLORS.coral);
-        const blockX = width * .65, blockY = height * .24, blockW = width * .17, blockH = height * .52;
-        box(ctx, blockX, blockY, blockW, blockH, COLORS.ink, "#f1f4f5", "8× Transolver", "空间骨干");
-        for (let i = 0; i < 8; i++) {
-          const bx = blockX + 12 + (i % 2) * (blockW - 30) / 2;
-          const by = blockY + 64 + Math.floor(i / 2) * 31;
-          ctx.fillStyle = COLORS.surface; ctx.strokeStyle = COLORS.line; ctx.fillRect(bx, by, (blockW - 34) / 2, 23); ctx.strokeRect(bx, by, (blockW - 34) / 2, 23);
-          text(ctx, `B${i + 1}`, bx + (blockW - 34) / 4, by + 12, 8, COLORS.muted, "center", 700);
-        }
-        arrow(ctx, mergeX + mergeW + 7, height * .5, blockX - 8, height * .5, COLORS.muted);
-        const outX = width * .87, outW = width * .105;
-        arrow(ctx, blockX + blockW + 7, height * .5, outX - 7, height * .5, COLORS.amber);
-        box(ctx, outX, height * .38, outW, height * .24, COLORS.amber, COLORS.surface, "ΔY[6]", "加回 Y_t");
-      }
-    }
-
-    function drawRollout(ctx, width, height) {
-      const mobile = width < 620;
-      const top = mobile ? 38 : 54;
-      const rowX = mobile ? width * .08 : width * .06;
-      const rowW = mobile ? width * .84 : width * .88;
-      const segments = [
-        [8, COLORS.green, "训练 8"], [2, COLORS.amber, "验证 2"], [2, COLORS.violet, "测试 2"]
-      ];
-      let cursor = rowX;
-      segments.forEach(([count, fill, label]) => {
-        const w = rowW * count / 12;
-        ctx.fillStyle = fill; ctx.globalAlpha = .83; ctx.fillRect(cursor, top, w - 2, 34); ctx.globalAlpha = 1;
-        text(ctx, label, cursor + (w - 2) / 2, top + 17, 10, "#ffffff", "center", 750);
-        cursor += w;
-      });
-      text(ctx, "12 条完整步态轨迹 · split 不按帧拆分", width / 2, top - 18, 11, COLORS.ink, "center", 700);
-
-      const timelineY = mobile ? height * .35 : height * .43;
-      const startX = mobile ? width * .09 : width * .08;
-      const endX = mobile ? width * .91 : width * .92;
-      ctx.strokeStyle = COLORS.lineStrong || "#aab6bc"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(startX, timelineY); ctx.lineTo(endX, timelineY); ctx.stroke();
-      const marks = mobile ? 6 : 10;
-      for (let i = 0; i < marks; i++) {
-        const x = startX + i * (endX - startX) / (marks - 1);
-        ctx.fillStyle = i === 0 ? COLORS.green : COLORS.blue;
-        ctx.beginPath(); ctx.arc(x, timelineY, 6, 0, Math.PI * 2); ctx.fill();
-        if (i < marks - 1) arrow(ctx, x + 9, timelineY, startX + (i + 1) * (endX - startX) / (marks - 1) - 9, timelineY, COLORS.coral);
-      }
-      text(ctx, "CFD Y_0", startX, timelineY - 20, 9, COLORS.green, "center", 700);
-      text(ctx, "预测 Y_hat_(T-1)", endX, timelineY - 20, 9, COLORS.blue, "center", 700);
-      text(ctx, "同一个 F_theta 反复调用；预测结果反馈到下一步", width / 2, timelineY + 27, 11, COLORS.coral, "center", 700);
-
-      const cardY = mobile ? height * .58 : height * .66;
-      const cards = [
-        ["12", "formal trajectories", COLORS.blue], ["8/2/2", "train / val / test", COLORS.green],
-        ["100", "validation rollout", COLORS.amber], ["1 cycle", "test rollout", COLORS.violet]
-      ];
-      const cols = mobile ? 2 : 4;
-      const gap = 8;
-      const cardW = (rowW - gap * (cols - 1)) / cols;
-      cards.forEach((item, i) => {
-        const row = mobile ? Math.floor(i / 2) : 0;
-        const col = mobile ? i % 2 : i;
-        const x = rowX + col * (cardW + gap);
-        const y = cardY + row * 78;
-        box(ctx, x, y, cardW, 66, item[2], COLORS.surface, item[0], item[1]);
-      });
-    }
-
-    function drawStage() {
-      const {ctx, width, height} = setupCanvas();
-      clearCanvas(ctx, width, height);
-      const id = stages[stageIndex].id;
-      if (id === "native") drawNative(ctx, width, height);
-      if (id === "align") drawAlign(ctx, width, height);
-      if (id === "v0") drawV0(ctx, width, height);
-      if (id === "rollout") drawRollout(ctx, width, height);
-    }
-
-    function renderStage() {
-      const stage = stages[stageIndex];
-      document.querySelectorAll(".stage-button").forEach(button => {
-        button.setAttribute("aria-selected", String(button.dataset.stage === stage.id));
-      });
-      document.getElementById("stepLabel").textContent = `${stageIndex + 1} / ${stages.length}`;
-      document.getElementById("stageTitle").textContent = stage.title;
-      document.getElementById("stageDescription").textContent = stage.description;
-      document.getElementById("stageFormula").textContent = stage.formula;
-      document.getElementById("canvasTitle").textContent = stage.canvasTitle;
-      document.getElementById("canvasCaption").textContent = stage.canvasCaption;
-      document.getElementById("takeawayList").innerHTML = stage.takeaways.map(item => `
-        <div class="takeaway" style="--item-color:${color(item[2])}">
-          <strong>${item[0]}</strong><span>${item[1]}</span>
-        </div>`).join("");
-      document.getElementById("stageStatus").textContent = stage.status;
-      document.getElementById("canvasLegend").innerHTML = stage.legend.map(item => `
-        <span class="legend-item"><span class="swatch" style="background:${color(item[0])}"></span>${item[1]}</span>`).join("");
-      drawStage();
-    }
-
-    function renderPointMode() {
-      const mode = pointModes[pointMode];
-      document.querySelectorAll(".point-button").forEach(button => {
-        button.setAttribute("aria-selected", String(button.dataset.point === pointMode));
-      });
-      document.getElementById("pointTitle").textContent = mode.title;
-      document.getElementById("pointFormula").textContent = mode.formula;
-      document.getElementById("pointDescription").textContent = mode.description;
-      document.getElementById("pointState").innerHTML = mode.states.map(item => `
-        <div class="point-state-item" style="--item-color:${color(item[2])}">
-          <strong>${item[0]}</strong><code>${item[1]}</code>
-        </div>`).join("");
-    }
-
-    document.querySelectorAll(".stage-button").forEach(button => button.addEventListener("click", () => {
-      stageIndex = stages.findIndex(stage => stage.id === button.dataset.stage);
-      renderStage();
-    }));
-    document.querySelectorAll(".point-button").forEach(button => button.addEventListener("click", () => {
-      pointMode = button.dataset.point;
-      renderPointMode();
-    }));
-    document.getElementById("prevStage").addEventListener("click", () => {
-      stageIndex = (stageIndex - 1 + stages.length) % stages.length;
-      renderStage();
-    });
-    document.getElementById("nextStage").addEventListener("click", () => {
-      stageIndex = (stageIndex + 1) % stages.length;
-      renderStage();
-    });
-
-    const observer = new ResizeObserver(drawStage);
-    observer.observe(canvas.parentElement);
-    renderStage();
-    renderPointMode();
-  </script>
 </body>
 </html>
