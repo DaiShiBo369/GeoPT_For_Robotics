@@ -126,6 +126,25 @@ The diagnostic runner refuses HDF5 files unless they declare both
 every optimization step, physical-channel RMSE, training memory, and warmed
 single-frame inference latency/memory.
 
+The complete 200-frame diagnostic sequence uses one 30k master point bank
+with an explicit nested 8192-point subset:
+
+```bash
+python scripts/export_h1_legacy_overfit.py \
+  --output RUN_ROOT/data/h1_legacy_t005_t1000_30000.h5 \
+  --start-ms 5 --end-ms 1000 --stride-ms 5 \
+  --points 30000 --nested-subset-points 8192
+
+python scripts/run_dynamic_cfd_sequence_overfit.py \
+  --hdf5 RUN_ROOT/data/h1_legacy_t005_t1000_30000.h5 \
+  --output-dir RUN_ROOT/geopt_8192_seed17 \
+  --points 8192 --initialization geopt_pretrained --device cuda
+```
+
+This path trains all 199 transitions, performs a strict 199-step
+autoregressive rollout, and invokes truncated rollout fine-tuning only when
+one-step memorization passes but long-horizon thresholds do not.
+
 ## Citation
 
 If you find this repo useful, please cite our paper. 

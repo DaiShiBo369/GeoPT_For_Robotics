@@ -5,6 +5,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from scripts.export_h1_legacy_overfit import interval_dir
 
 import h5py
 import numpy as np
@@ -20,6 +21,8 @@ from dynamic_cfd.diagnostic_overfit import (
     finite_difference_link_velocity,
     fit_diagnostic_normalizer,
     load_diagnostic_transition,
+    load_diagnostic_sequence,
+    select_nested_stratified_point_indices,
     select_stratified_point_indices,
 )
 
@@ -301,6 +304,19 @@ class DynamicCFDDataTests(unittest.TestCase):
         self.assertEqual(first.size, np.unique(first).size)
         np.testing.assert_array_equal(first[:40], np.argsort(distances)[:40])
 
+        master, subset = select_nested_stratified_point_indices(
+            centres, distances, bounds, 120, 40, seed=7
+        )
+        self.assertEqual(np.unique(master).size, 120)
+        self.assertEqual(np.unique(subset).size, 40)
+        self.assertTrue(np.all((subset >= 0) & (subset < master.size)))
+
+    def test_legacy_t580_interval_uses_authoritative_bridge(self):
+        bridge = self.root / "posewise_interval_legacy_offset_bridge_t000575ms_to_t000580ms_v1"
+        bridge.mkdir()
+        resolved = interval_dir(self.root, 575, 580)
+        self.assertEqual(resolved, bridge)
+
     def test_link_velocity_uses_world_frame_finite_differences(self):
         transforms = np.broadcast_to(np.eye(4), (2, 1, 4, 4)).copy()
         transforms[1, 0, 0, 3] = 0.2
@@ -332,6 +348,7 @@ class DynamicCFDDataTests(unittest.TestCase):
         with h5py.File(path, "a") as handle:
             handle.attrs["diagnostic_only"] = True
             handle.attrs["training_data_eligible"] = False
+            handle.create_dataset("nested_subset_indices_8", data=np.arange(8))
         fitted = fit_diagnostic_normalizer(
             str(path), u_ref_m_per_s=2.0, l_ref_m=1.0
         )
@@ -339,6 +356,9 @@ class DynamicCFDDataTests(unittest.TestCase):
         self.assertEqual(tuple(batch["previous_state"].shape), (1, 8, 4))
         self.assertEqual(tuple(batch["boundary_feat"].shape), (1, 8, 8))
         self.assertTrue(bool(batch["loss_mask"].any()))
+        sequence = load_diagnostic_sequence(str(path), fitted, point_count=8)
+        self.assertEqual(sequence["state"].shape, (3, 8, 4))
+        self.assertEqual(sequence["boundary_feat"].shape, (2, 8, 8))
 
     def test_dataset_rejects_ineligible_selected_split(self):
         entries = self._manifest_entries()

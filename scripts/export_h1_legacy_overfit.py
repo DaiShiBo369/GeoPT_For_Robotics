@@ -18,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
 from data_provider.dynamic_cfd import validate_trajectory_hdf5
 from dynamic_cfd.diagnostic_overfit import (
     finite_difference_link_velocity,
+    select_nested_stratified_point_indices,
     select_stratified_point_indices,
 )
 
@@ -38,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--end-ms", type=int, default=50)
     parser.add_argument("--stride-ms", type=int, default=5)
     parser.add_argument("--points", type=int, default=8192)
+    parser.add_argument("--nested-subset-points", type=int)
     parser.add_argument("--seed", type=int, default=20260803)
     parser.add_argument("--l-ref", type=float, default=1.0)
     parser.add_argument("--speed-normalization", type=float, default=8.0)
@@ -53,7 +55,10 @@ def sha256_file(path: Path) -> str:
 
 
 def interval_dir(root: Path, current_ms: int, next_ms: int) -> Path:
-    path = root / f"posewise_interval_t{current_ms:06d}ms_to_t{next_ms:06d}ms_v1"
+    if (current_ms, next_ms) == (575, 580):
+        path = root / "posewise_interval_legacy_offset_bridge_t000575ms_to_t000580ms_v1"
+    else:
+        path = root / f"posewise_interval_t{current_ms:06d}ms_to_t{next_ms:06d}ms_v1"
     if not path.is_dir():
         raise FileNotFoundError(f"missing legacy interval: {path}")
     return path
@@ -201,9 +206,20 @@ def write_dataset(
     robot_tree = cKDTree(np.asarray(first_robot.points))
     distance = robot_tree.query(cell_centres, workers=-1)[0]
     bounds = np.asarray(first_robot.bounds).reshape(3, 2)
-    point_indices = select_stratified_point_indices(
-        cell_centres, distance, bounds, args.points, seed=args.seed
-    )
+    nested_subset = None
+    if args.nested_subset_points is None:
+        point_indices = select_stratified_point_indices(
+            cell_centres, distance, bounds, args.points, seed=args.seed
+        )
+    else:
+        point_indices, nested_subset = select_nested_stratified_point_indices(
+            cell_centres,
+            distance,
+            bounds,
+            args.points,
+            args.nested_subset_points,
+            seed=args.seed,
+        )
     points = cell_centres[point_indices].astype(np.float32)
     initial_distance = distance[point_indices]
     loss_weight = (1.0 + 3.0 * np.exp(-initial_distance / 0.25)).astype(np.float32)
@@ -297,6 +313,10 @@ def write_dataset(
         handle.create_dataset("boundary_feat", data=boundary_feat, compression="gzip")
         handle.create_dataset("static_fx", data=static_fx, compression="gzip")
         handle.create_dataset("loss_weight", data=loss_weight)
+        if nested_subset is not None:
+            handle.create_dataset(
+                f"nested_subset_indices_{args.nested_subset_points}", data=nested_subset
+            )
         handle.create_dataset("link_transform", data=transforms, compression="gzip")
         handle.create_dataset("link_velocity", data=link_velocity, compression="gzip")
     temporary.replace(args.output)
@@ -313,6 +333,17 @@ def write_dataset(
                 "p_sha256": sha256_file(source["p"]),
             }
         )
+    interval_sources = []
+    for path in intervals:
+        summary = path / "interval_summary.json"
+        interval_sources.append(
+            {
+                "path": str(path.resolve()),
+                "summary": str(summary.resolve()),
+                "summary_sha256": sha256_file(summary),
+                "legacy_offset_bridge": "legacy_offset_bridge" in path.name,
+            }
+        )
     return {
         "status": "exported",
         "diagnostic_only": True,
@@ -323,11 +354,13 @@ def write_dataset(
         "frames": frames,
         "transitions": frames - 1,
         "points": points_count,
+        "nested_subset_points": args.nested_subset_points,
         "state_channels": ["Ux", "Uy", "Uz", "p_kinematic"],
         "u_ref_m_per_s": u_ref,
         "inflow_direction": inflow_direction.tolist(),
         "active_fraction_by_frame": np.mean(valid_mask.astype(bool) & fluid_mask.astype(bool), axis=1).tolist(),
         "endpoint_sources": endpoint_sources,
+        "interval_sources": interval_sources,
     }
 
 
@@ -341,6 +374,8 @@ def main() -> None:
         raise ValueError("end_ms-start_ms must be divisible by stride_ms")
     if args.points <= 0 or args.l_ref <= 0 or args.speed_normalization <= 0:
         raise ValueError("points, l-ref, and speed-normalization must be positive")
+    if args.nested_subset_points is not None and not 0 < args.nested_subset_points <= args.points:
+        raise ValueError("nested-subset-points must be in [1, points]")
     frame_ms = list(range(args.start_ms, args.end_ms + 1, args.stride_ms))
     sources, intervals = frame_sources(args.source_root, frame_ms)
     report = write_dataset(args, frame_ms, sources, intervals)

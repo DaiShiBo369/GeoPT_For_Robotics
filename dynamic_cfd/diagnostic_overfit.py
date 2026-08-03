@@ -64,6 +64,75 @@ def select_stratified_point_indices(
     return result
 
 
+def select_nested_stratified_point_indices(
+    cell_centres: np.ndarray,
+    distance_to_robot: np.ndarray,
+    robot_bounds: np.ndarray,
+    master_count: int,
+    subset_count: int,
+    *,
+    seed: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build a 50/30/20 master bank and a composition-matched nested subset."""
+    centres = np.asarray(cell_centres, dtype=np.float64)
+    distances = np.asarray(distance_to_robot, dtype=np.float64)
+    bounds = np.asarray(robot_bounds, dtype=np.float64)
+    master_count, subset_count = int(master_count), int(subset_count)
+    if not 0 < subset_count <= master_count <= centres.shape[0]:
+        raise ValueError("require 0 < subset_count <= master_count <= cell count")
+    rng = np.random.default_rng(seed)
+    extent = bounds[:, 1] - bounds[:, 0]
+    near_order = np.argsort(distances, kind="stable")
+    near_master = master_count // 2
+    near = near_order[:near_master]
+    used = np.zeros(centres.shape[0], dtype=bool)
+    used[near] = True
+    wake_pool = np.flatnonzero(
+        (~used)
+        & (centres[:, 0] >= bounds[0, 1])
+        & (centres[:, 0] <= bounds[0, 1] + max(3.0, 2.0 * extent[2]))
+        & (np.abs(centres[:, 1] - bounds[1].mean()) <= max(1.0, 2.0 * extent[1]))
+        & (centres[:, 2] >= bounds[2, 0] - 0.5 * extent[2])
+        & (centres[:, 2] <= bounds[2, 1] + 0.5 * extent[2])
+    )
+    rng.shuffle(wake_pool)
+    wake_master = min(master_count * 3 // 10, wake_pool.size)
+    wake = wake_pool[:wake_master]
+    used[wake] = True
+    far_pool = np.flatnonzero(~used)
+    rng.shuffle(far_pool)
+    far_count = master_count - near.size - wake.size
+    if far_pool.size < far_count:
+        raise ValueError("insufficient remaining cells for master point bank")
+    far = far_pool[:far_count]
+    master = np.concatenate((near, wake, far)).astype(np.int64)
+
+    subset_near = min(subset_count // 2, near.size)
+    subset_wake = min(subset_count * 3 // 10, wake.size)
+    subset_far = subset_count - subset_near - subset_wake
+    if subset_far > far.size:
+        deficit = subset_far - far.size
+        extra_wake = min(deficit, wake.size - subset_wake)
+        subset_wake += extra_wake
+        subset_far -= extra_wake
+    if subset_far > far.size:
+        deficit = subset_far - far.size
+        subset_near += deficit
+        subset_far -= deficit
+    subset_positions = np.concatenate(
+        (
+            np.arange(subset_near),
+            near.size + np.arange(subset_wake),
+            near.size + wake.size + np.arange(subset_far),
+        )
+    ).astype(np.int64)
+    if master.size != master_count or subset_positions.size != subset_count:
+        raise RuntimeError("nested point bank size mismatch")
+    if np.unique(master).size != master_count or np.unique(subset_positions).size != subset_count:
+        raise RuntimeError("nested point bank contains duplicate indices")
+    return master, subset_positions
+
+
 def finite_difference_link_velocity(
     transforms: np.ndarray,
     times: np.ndarray,
@@ -187,4 +256,50 @@ def load_diagnostic_transition(
             "indices": indices,
             "time_current": float(handle["times"][current]),
             "time_next": float(handle["times"][target]),
+        }
+
+
+def load_diagnostic_sequence(
+    hdf5_path: str,
+    normalizer: DynamicStateNormalizer,
+    *,
+    point_count: int,
+) -> dict[str, Any]:
+    """Load an entire diagnostic trajectory using an explicit nested point set."""
+    shape = validate_trajectory_hdf5(hdf5_path)
+    point_count = int(point_count)
+    with h5py.File(hdf5_path, "r") as handle:
+        if not bool(handle.attrs.get("diagnostic_only", False)):
+            raise ValueError("sequence overfit requires diagnostic_only=true")
+        if bool(handle.attrs.get("training_data_eligible", True)):
+            raise ValueError("diagnostic HDF5 must not be marked training_data_eligible")
+        if point_count == shape.points:
+            indices = np.arange(shape.points, dtype=np.int64)
+        else:
+            name = f"nested_subset_indices_{point_count}"
+            if name not in handle:
+                raise ValueError(f"HDF5 has no explicit nested point subset {name}")
+            indices = np.asarray(handle[name], dtype=np.int64)
+            if indices.shape != (point_count,) or np.unique(indices).size != point_count:
+                raise ValueError(f"invalid explicit nested point subset {name}")
+            if np.any(indices < 0) or np.any(indices >= shape.points):
+                raise ValueError(f"nested point subset {name} is out of bounds")
+        indices = np.sort(indices)
+        valid = np.asarray(handle["valid_mask"][:, indices]).astype(bool)
+        fluid = np.asarray(handle["fluid_mask"][:, indices]).astype(bool)
+        active = valid & fluid
+        raw = np.asarray(handle["state_raw"][:, indices])
+        state = np.zeros_like(raw, dtype=np.float32)
+        for frame in range(shape.frames):
+            state[frame, active[frame]] = normalizer.encode(raw[frame, active[frame]])
+        return {
+            "query_xyz": np.asarray(handle["query_xyz_normalized"][indices], dtype=np.float32),
+            "static_fx": np.asarray(handle["static_fx"][:, indices], dtype=np.float32),
+            "boundary_feat": np.asarray(handle["boundary_feat"][:, indices], dtype=np.float32),
+            "state": state,
+            "raw_state": raw.astype(np.float32),
+            "active_mask": active,
+            "loss_weight": np.asarray(handle["loss_weight"][indices], dtype=np.float32),
+            "times": np.asarray(handle["times"], dtype=np.float64),
+            "indices": indices,
         }
