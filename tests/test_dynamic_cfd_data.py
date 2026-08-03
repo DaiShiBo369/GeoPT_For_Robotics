@@ -16,6 +16,12 @@ from data_provider.dynamic_cfd import (
     nested_point_indices,
     validate_trajectory_hdf5,
 )
+from dynamic_cfd.diagnostic_overfit import (
+    finite_difference_link_velocity,
+    fit_diagnostic_normalizer,
+    load_diagnostic_transition,
+    select_stratified_point_indices,
+)
 
 
 def write_trajectory(
@@ -283,6 +289,56 @@ class DynamicCFDDataTests(unittest.TestCase):
         np.testing.assert_array_equal(small, medium[:5])
         np.testing.assert_array_equal(small, repeat)
         self.assertEqual(len(np.unique(medium)), 11)
+
+    def test_diagnostic_point_bank_is_deterministic_and_unique(self):
+        rng = np.random.default_rng(4)
+        centres = rng.uniform((-2.0, -1.0, -1.0), (4.0, 1.0, 2.0), size=(200, 3))
+        distances = np.linalg.norm(centres, axis=1)
+        bounds = np.array([[-0.2, 0.2], [-0.3, 0.3], [-0.8, 0.8]])
+        first = select_stratified_point_indices(centres, distances, bounds, 80, seed=7)
+        second = select_stratified_point_indices(centres, distances, bounds, 80, seed=7)
+        np.testing.assert_array_equal(first, second)
+        self.assertEqual(first.size, np.unique(first).size)
+        np.testing.assert_array_equal(first[:40], np.argsort(distances)[:40])
+
+    def test_link_velocity_uses_world_frame_finite_differences(self):
+        transforms = np.broadcast_to(np.eye(4), (2, 1, 4, 4)).copy()
+        transforms[1, 0, 0, 3] = 0.2
+        angle = 0.1
+        transforms[1, 0, :3, :3] = np.array(
+            [
+                [np.cos(angle), -np.sin(angle), 0.0],
+                [np.sin(angle), np.cos(angle), 0.0],
+                [0.0, 0.0, 1.0],
+            ]
+        )
+        velocity = finite_difference_link_velocity(transforms, np.array([0.0, 0.1]))
+        np.testing.assert_allclose(velocity[0, 0, :3], [2.0, 0.0, 0.0], atol=1e-6)
+        np.testing.assert_allclose(velocity[0, 0, 3:], [0.0, 0.0, 1.0], atol=1e-6)
+
+    def test_diagnostic_loader_requires_explicit_nonproduction_attrs(self):
+        path = self.root / "diagnostic.h5"
+        write_trajectory(path, state_dim=4)
+        normalizer = DynamicStateNormalizer(
+            u_ref_m_per_s=2.0,
+            l_ref_m=1.0,
+            p_farfield_kinematic=0.0,
+            mean=np.zeros(4),
+            std=np.ones(4),
+        )
+        with self.assertRaisesRegex(ValueError, "diagnostic_only"):
+            load_diagnostic_transition(str(path), 0, normalizer)
+
+        with h5py.File(path, "a") as handle:
+            handle.attrs["diagnostic_only"] = True
+            handle.attrs["training_data_eligible"] = False
+        fitted = fit_diagnostic_normalizer(
+            str(path), u_ref_m_per_s=2.0, l_ref_m=1.0
+        )
+        batch = load_diagnostic_transition(str(path), 0, fitted, point_count=8, subset_seed=5)
+        self.assertEqual(tuple(batch["previous_state"].shape), (1, 8, 4))
+        self.assertEqual(tuple(batch["boundary_feat"].shape), (1, 8, 8))
+        self.assertTrue(bool(batch["loss_mask"].any()))
 
     def test_dataset_rejects_ineligible_selected_split(self):
         entries = self._manifest_entries()

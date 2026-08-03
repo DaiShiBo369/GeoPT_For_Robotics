@@ -105,6 +105,27 @@ Existing legacy H1 sequences remain diagnostic only. The
 `--allow-unhashed-data` escape hatch is for synthetic/pilot diagnostics and is
 rejected whenever `--formal-config` enables a formal run.
 
+For the explicitly non-production one-batch overfit check on the colleague's
+legacy H1 CFD chain, export the 10 real endpoints and train one observed
+transition with:
+
+```bash
+python scripts/export_h1_legacy_overfit.py \
+  --output RUN_ROOT/data/h1_legacy_t005_t050_8192.h5 \
+  --points 8192
+
+CUDA_VISIBLE_DEVICES=0 python scripts/run_dynamic_cfd_one_batch_overfit.py \
+  --hdf5 RUN_ROOT/data/h1_legacy_t005_t050_8192.h5 \
+  --output-dir RUN_ROOT/geopt_pretrained_t045_t050_8192_seed17 \
+  --transition-index -1 --points 8192 --steps 2000 \
+  --initialization geopt_pretrained --device cuda
+```
+
+The diagnostic runner refuses HDF5 files unless they declare both
+`diagnostic_only=true` and `training_data_eligible=false`. Its output records
+every optimization step, physical-channel RMSE, training memory, and warmed
+single-frame inference latency/memory.
+
 ## Citation
 
 If you find this repo useful, please cite our paper. 
