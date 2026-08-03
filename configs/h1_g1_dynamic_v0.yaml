@@ -1,0 +1,214 @@
+schema_version: 1
+experiment_id: h1_g1_dynamic_v0
+status: planned
+description_zh: H1/G1 固定来流、只改变步态的 Dynamic Transolver V0 数据与训练合同
+
+provenance:
+  architecture_document: docs/H1_G1_DYNAMIC_CFD_COLLABORATION_PLAN_ZH.md
+  cfd_handoff_document: /essfs10/daishibo/workspaces/geopt-for-robotics/docs/HANDOFF_20260803.md
+  current_h1_cfd_root: /essfs10/houyujie/data/robot_urdf_subset/postprocess_hyj/dynamic_openfoam_h1_walking
+  geopt_checkpoint: /essfs10/daishibo/code/GeoPT/checkpoints/GeoPT_8layers.pt
+  geopt_checkpoint_sha256: c0b1b9c4e5d533dbc249190d3d1fbe8e6b066b36d325cf4377cc0d613c02d1c2
+  existing_dynamic_assets:
+    usage: diagnostic_only
+    training_eligible: false
+
+physics:
+  reference_frame: root_fixed_treadmill
+  ground: false
+  inflow_velocity_m_per_s: [1.3009608, 0.0, 0.0]
+  inflow_speed_m_per_s: 1.3009608
+  inflow_direction: [1.0, 0.0, 0.0]
+  kinematic_viscosity_m2_per_s: 1.5e-5
+  density_kg_per_m3: 1.225
+  pressure_kind: kinematic
+  generalization_axis: gait_only
+
+motion:
+  source: independent_parametric_gait_trajectories
+  cadence_definition: period_equals_nominal_period_divided_by_cadence_scale
+  amplitude_definition: q_ref_plus_amplitude_scale_times_q_nominal_minus_q_ref
+  phase_shift_is_independent_trajectory: false
+  prescribed_motion: true
+  two_way_fsi: false
+
+model_contract:
+  model: DynamicTransolverV0
+  space_dim: 3
+  static_feature_dim: 11
+  boundary_feature_dim: 8
+  speed_normalization_m_per_s: 8.0
+  pilot_state_channels: [Ux, Uy, Uz, p_kinematic]
+  formal_state_channels: [Ux, Uy, Uz, p_kinematic, k, omega]
+  static_feature_channels:
+    - normalized_xyz_x
+    - normalized_xyz_y
+    - normalized_xyz_z
+    - sdf_next
+    - nearest_normal_next_x
+    - nearest_normal_next_y
+    - nearest_normal_next_z
+    - inflow_direction_x
+    - inflow_direction_y
+    - inflow_direction_z
+    - normalized_speed
+  boundary_feature_channels:
+    - sdf_current
+    - sdf_delta
+    - wall_velocity_x
+    - wall_velocity_y
+    - wall_velocity_z
+    - fluid_mask_current
+    - fluid_mask_next
+    - normalized_dt
+  sdf_sign_convention: positive_in_fluid_negative_in_robot
+  normal_direction: robot_outward
+  update_rule: previous_state_plus_predicted_delta
+
+pilots:
+  solver: laminar_transient
+  duration_s: 0.1
+  diagnostic_only: true
+  training_eligible: false
+  trajectories:
+    - {id: pilot_h1_nominal, robot: H1, cadence_scale: 1.0, amplitude_scale: 1.0}
+    - {id: pilot_h1_fast, robot: H1, cadence_scale: 1.2, amplitude_scale: 1.15}
+    - {id: pilot_g1_nominal, robot: G1, cadence_scale: 1.0, amplitude_scale: 1.0}
+
+formal_dataset:
+  solver: kOmegaSST_URANS
+  required_trajectory_count: 12
+  split_counts: {train: 8, validation: 2, test: 2}
+  per_robot_split_counts: {train: 4, validation: 1, test: 1}
+  initialization: settled_stationary_sst
+  smooth_start:
+    profile: quintic
+    gait_period_fraction: 0.1
+    include_in_training: false
+  retained_motion:
+    full_gait_cycles: 1
+  trajectories:
+    - {id: h1_train_c085_a090, robot: H1, split: train, cadence_scale: 0.85, amplitude_scale: 0.90}
+    - {id: h1_train_c085_a110, robot: H1, split: train, cadence_scale: 0.85, amplitude_scale: 1.10}
+    - {id: h1_train_c100_a090, robot: H1, split: train, cadence_scale: 1.00, amplitude_scale: 0.90}
+    - {id: h1_train_c100_a110, robot: H1, split: train, cadence_scale: 1.00, amplitude_scale: 1.10}
+    - {id: h1_validation_c110_a100, robot: H1, split: validation, cadence_scale: 1.10, amplitude_scale: 1.00}
+    - {id: h1_test_c120_a115, robot: H1, split: test, cadence_scale: 1.20, amplitude_scale: 1.15}
+    - {id: g1_train_c085_a090, robot: G1, split: train, cadence_scale: 0.85, amplitude_scale: 0.90}
+    - {id: g1_train_c085_a110, robot: G1, split: train, cadence_scale: 0.85, amplitude_scale: 1.10}
+    - {id: g1_train_c100_a090, robot: G1, split: train, cadence_scale: 1.00, amplitude_scale: 0.90}
+    - {id: g1_train_c100_a110, robot: G1, split: train, cadence_scale: 1.00, amplitude_scale: 1.10}
+    - {id: g1_validation_c110_a100, robot: G1, split: validation, cadence_scale: 1.10, amplitude_scale: 1.00}
+    - {id: g1_test_c120_a115, robot: G1, split: test, cadence_scale: 1.20, amplitude_scale: 1.15}
+
+cfd_gates:
+  geometry:
+    whole_body_alpha_wrap_required: true
+    single_fluid_region_required: true
+  wall_layers:
+    minimum_layers: 10
+    maximum_growth_rate: 1.2
+    y_plus_p95_max: 2.0
+    y_plus_max: 5.0
+  stationary_initialization:
+    minimum_convective_times: 3.0
+    final_convective_window_drag_drift_max: 0.01
+  time_integration:
+    production_internal_dt_s: 1.0e-4
+    sensitivity_internal_dt_s: 5.0e-5
+    sensitivity_conditions:
+      - {robot: H1, gait: nominal}
+      - {robot: H1, gait: fast}
+      - {robot: G1, gait: nominal}
+      - {robot: G1, gait: fast}
+  pose_spacing:
+    candidate_s: 0.002
+    reference_s: 0.001
+    fallback_s: 0.001
+    prohibited_min_s: 0.004
+    prohibited_max_s: 0.005
+    same_target_comparison:
+      velocity_relative_l2_max: 0.02
+      pressure_rmse_max_uinf_squared: 0.02
+      total_force_relative_error_max: 0.05
+      total_moment_relative_error_max: 0.05
+    policy: use_2ms_only_if_all_comparisons_pass_otherwise_all_formal_trajectories_use_1ms
+  interval_required_gates:
+    - topology
+    - remap
+    - geometric_conservation_law
+    - continuity
+    - courant
+    - force
+    - moment
+    - finite_values
+    - provenance_hash_chain
+  failed_interval_can_continue: false
+  production_release:
+    required_formal_trajectories: 12
+    require_all_gates_passed: true
+    require_complete_hash_chain: true
+
+point_bank:
+  coordinate_frame: world_root_fixed
+  full_point_count: 250000
+  stratified_regions: [motion_swept_volume, near_wall, wake, far_field]
+  nested_subsets: [30000, 70000, 120000, 250000]
+  primary_training_point_count: 70000
+  debug_point_count: 30000
+  resolution_study_point_counts: [120000, 250000]
+  fixed_per_robot: true
+
+export:
+  format: hdf5
+  compression: chunked
+  manifest_format: json
+  preserve_raw_physical_values: true
+  feature_units:
+    sdf: normalized_geometry_coordinate
+    wall_velocity: world_axis_components_divided_by_Uinf
+    static_fx: model_ready_dimensionless
+    boundary_feat: model_ready_dimensionless
+  datasets:
+    points_world_m: [N, 3]
+    query_xyz_normalized: [N, 3]
+    times: [T]
+    state_raw: [T, N, 6]
+    valid_mask: [T, N]
+    fluid_mask: [T, N]
+    sdf: [T, N]
+    nearest_normal: [T, N, 3]
+    wall_velocity: [T_minus_1, N, 3]
+    boundary_feat: [T_minus_1, N, 8]
+    static_fx: [T, N, 11]
+    loss_weight: [N]
+    link_transform: [T, J, 4, 4]
+    link_velocity: [T_minus_1, J, 6]
+  normalization:
+    reference_length_m: 1.0
+    velocity: U_divided_by_Uinf
+    pressure: p_minus_p_farfield_divided_by_Uinf_squared
+    turbulent_kinetic_energy: log_max_k_divided_by_Uinf_squared_1e_minus_12
+    specific_dissipation_rate: log_max_omega_times_Lref_divided_by_Uinf_1e_minus_12
+    statistics_source: train_trajectories_only
+
+training_protocol:
+  one_step_transitions: all_valid
+  training_window_length: 16
+  windows_may_cross_trajectory_boundary: false
+  initial_supervision: teacher_forcing
+  validation_rollout_steps: 100
+  test_rollout: full_held_out_cycle_autoregressive
+  seeds: [17, 29, 43]
+  initialization_comparison: [geopt_pretrained, from_scratch]
+  required_baselines: [persistence]
+  record_each_epoch: [train_loss, validation_error, epoch_seconds, cumulative_seconds]
+
+claim_boundary:
+  supported: unseen_gait_parameters_within_each_known_robot_family_at_fixed_inflow
+  unsupported:
+    - unseen_inflow_speed
+    - unseen_inflow_direction
+    - unseen_robot_family
+    - cross_robot_generalization
+    - two_way_fluid_structure_interaction

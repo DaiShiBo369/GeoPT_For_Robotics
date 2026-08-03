@@ -73,6 +73,38 @@ bash ./scripts/from_scratch_normal_cond/Transolver_craft.sh
 - Geometry alignment: GeoPT is pre-trained within a normalized geometry domain. Therefore, please ensure the geometry alignment before fine-tuning. We suggest following the pre-processing description in `./data_preprocess`.
 - Configure the dynamics field as "prompt": check the discussion in Appendix D of the paper.
 
+## Dynamic CFD V0 for running robots
+
+This branch adds Dynamic Transolver V0, a one-step state-transition operator
+(一步流场状态转移算子) for prescribed moving-boundary CFD（预设运动边界 CFD）.
+It consumes the previous field and local boundary motion on a fixed Eulerian
+point bank（欧拉固定空间点库）and predicts the next field.
+
+Start with the self-contained Chinese architecture and data contract:
+
+- `docs/H1_G1_DYNAMIC_CFD_COLLABORATION_PLAN_ZH.md`
+- `configs/h1_g1_dynamic_v0.yaml`
+- `docs/V0_IMPLEMENTATION_STATUS_ZH.md`
+
+Run all code/data contract tests in the validated server environment:
+
+```bash
+PYTHONPATH=. /Node10_nvme/iat2/miniconda3/envs/py311/bin/python \
+  -m unittest discover -v
+```
+
+After a production HDF5 manifest has passed every CFD and provenance gate,
+launch one paired run with:
+
+```bash
+scripts/run_dynamic_cfd_v0.sh MANIFEST RUN_ROOT geopt_pretrained 17 70000
+scripts/run_dynamic_cfd_v0.sh MANIFEST RUN_ROOT from_scratch 17 70000
+```
+
+Existing legacy H1 sequences remain diagnostic only. The
+`--allow-unhashed-data` escape hatch is for synthetic/pilot diagnostics and is
+rejected whenever `--formal-config` enables a formal run.
+
 ## Citation
 
 If you find this repo useful, please cite our paper. 
