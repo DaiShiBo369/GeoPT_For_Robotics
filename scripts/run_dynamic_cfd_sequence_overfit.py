@@ -52,6 +52,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     parser.add_argument("--inference-warmup", type=int, default=50)
     parser.add_argument("--inference-repeats", type=int, default=200)
+    parser.add_argument("--stop-on-pass", action=argparse.BooleanOptionalAction, default=True)
     return parser.parse_args()
 
 
@@ -253,7 +254,7 @@ def train_teacher_forced(model: Model, data: dict, args, output: Path, persisten
         if metrics["relative_l2_mean"] < best:
             best = metrics["relative_l2_mean"]
             torch.save({"model": model.state_dict(), "epoch": epoch, "metrics": metrics}, output / "teacher_best.pt")
-        if consecutive >= 5:
+        if args.stop_on_pass and consecutive >= 5:
             break
     checkpoint = torch.load(output / "teacher_best.pt", map_location=data["query_xyz"].device, weights_only=True)
     model.load_state_dict(checkpoint["model"])

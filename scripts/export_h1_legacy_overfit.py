@@ -43,6 +43,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=20260803)
     parser.add_argument("--l-ref", type=float, default=1.0)
     parser.add_argument("--speed-normalization", type=float, default=8.0)
+    parser.add_argument("--max-export-speed", type=float)
     return parser.parse_args()
 
 
@@ -281,6 +282,14 @@ def write_dataset(
     static_fx[:, :, 10] = u_ref / args.speed_normalization
     transforms, link_velocity = motion_at_times(args.source_root, times)
 
+    active = valid_mask.astype(bool) & fluid_mask.astype(bool)
+    exported_speed_max = float(np.linalg.norm(state_raw[:, :, :3], axis=2)[active].max())
+    if args.max_export_speed is not None and exported_speed_max > args.max_export_speed:
+        raise ValueError(
+            f"exported speed {exported_speed_max:.6g} exceeds "
+            f"--max-export-speed {args.max_export_speed:.6g}"
+        )
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if args.output.exists():
         raise FileExistsError(f"refusing to overwrite existing HDF5: {args.output}")
@@ -354,6 +363,7 @@ def write_dataset(
         "nested_subset_points": args.nested_subset_points,
         "state_channels": ["Ux", "Uy", "Uz", "p_kinematic"],
         "u_ref_m_per_s": u_ref,
+        "exported_speed_max_m_per_s": exported_speed_max,
         "inflow_direction": inflow_direction.tolist(),
         "active_fraction_by_frame": np.mean(valid_mask.astype(bool) & fluid_mask.astype(bool), axis=1).tolist(),
         "endpoint_sources": endpoint_sources,
