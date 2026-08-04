@@ -349,16 +349,20 @@ class DynamicCFDDataTests(unittest.TestCase):
             handle.attrs["diagnostic_only"] = True
             handle.attrs["training_data_eligible"] = False
             handle.create_dataset("nested_subset_indices_8", data=np.arange(8))
+            handle["state_raw"][1, 0, :3] = [100.0, 0.0, 0.0]
         fitted = fit_diagnostic_normalizer(
-            str(path), u_ref_m_per_s=2.0, l_ref_m=1.0
+            str(path), u_ref_m_per_s=2.0, l_ref_m=1.0, max_speed_m_per_s=5.0
         )
         batch = load_diagnostic_transition(str(path), 0, fitted, point_count=8, subset_seed=5)
         self.assertEqual(tuple(batch["previous_state"].shape), (1, 8, 4))
         self.assertEqual(tuple(batch["boundary_feat"].shape), (1, 8, 8))
         self.assertTrue(bool(batch["loss_mask"].any()))
-        sequence = load_diagnostic_sequence(str(path), fitted, point_count=8)
+        sequence = load_diagnostic_sequence(
+            str(path), fitted, point_count=8, max_speed_m_per_s=5.0
+        )
         self.assertEqual(sequence["state"].shape, (3, 8, 4))
         self.assertEqual(sequence["boundary_feat"].shape, (2, 8, 8))
+        self.assertFalse(sequence["active_mask"][1, 0])
 
     def test_dataset_rejects_ineligible_selected_split(self):
         entries = self._manifest_entries()

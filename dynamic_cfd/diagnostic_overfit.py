@@ -164,6 +164,7 @@ def fit_diagnostic_normalizer(
     l_ref_m: float,
     p_farfield_kinematic: float = 0.0,
     min_std: float = 1.0e-6,
+    max_speed_m_per_s: float | None = None,
 ) -> DynamicStateNormalizer:
     """Fit normalization to a diagnostic trajectory without bypassing production APIs."""
     shape = validate_trajectory_hdf5(hdf5_path)
@@ -182,6 +183,8 @@ def fit_diagnostic_normalizer(
             active = np.asarray(handle["valid_mask"][frame]).astype(bool)
             active &= np.asarray(handle["fluid_mask"][frame]).astype(bool)
             raw = np.asarray(handle["state_raw"][frame])[active]
+            if max_speed_m_per_s is not None:
+                raw = raw[np.linalg.norm(raw[:, :3], axis=1) <= max_speed_m_per_s]
             if raw.size:
                 transformed = probe._nondimensionalize(raw)
                 channel_sum += transformed.sum(axis=0)
@@ -270,6 +273,7 @@ def load_diagnostic_sequence(
     normalizer: DynamicStateNormalizer,
     *,
     point_count: int,
+    max_speed_m_per_s: float | None = None,
 ) -> dict[str, Any]:
     """Load an entire diagnostic trajectory using an explicit nested point set."""
     shape = validate_trajectory_hdf5(hdf5_path)
@@ -305,6 +309,8 @@ def load_diagnostic_sequence(
         fluid = take_time("fluid_mask").astype(bool)
         active = valid & fluid
         raw = take_time("state_raw")
+        if max_speed_m_per_s is not None:
+            active &= np.linalg.norm(raw[:, :, :3], axis=2) <= max_speed_m_per_s
         state = np.zeros_like(raw, dtype=np.float32)
         for frame in range(shape.frames):
             state[frame, active[frame]] = normalizer.encode(raw[frame, active[frame]])

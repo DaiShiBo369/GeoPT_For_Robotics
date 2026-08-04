@@ -154,16 +154,13 @@ def robot_features(points: np.ndarray, robot) -> tuple[np.ndarray, np.ndarray, n
 
 
 def sample_state(points: np.ndarray, internal) -> tuple[np.ndarray, np.ndarray]:
-    import pyvista as pv
-
-    sampled = pv.PolyData(points).sample(internal, locator="static_cell")
-    valid = np.asarray(sampled.point_data["vtkValidPointMask"]).astype(bool)
-    if "U" not in sampled.point_data or "p" not in sampled.point_data:
-        raise ValueError("sampled OpenFOAM frame is missing point U/p")
-    state = np.column_stack(
-        (np.asarray(sampled.point_data["U"]), np.asarray(sampled.point_data["p"]))
-    ).astype(np.float32)
-    state[~valid] = 0.0
+    if "U" not in internal.cell_data or "p" not in internal.cell_data:
+        raise ValueError("OpenFOAM internal mesh is missing cell-centered U/p")
+    cell_ids = np.asarray(internal.find_containing_cell(points), dtype=np.int64)
+    valid = cell_ids >= 0
+    state = np.zeros((points.shape[0], 4), dtype=np.float32)
+    state[valid, :3] = np.asarray(internal.cell_data["U"])[cell_ids[valid]]
+    state[valid, 3] = np.asarray(internal.cell_data["p"])[cell_ids[valid]]
     return state, valid
 
 

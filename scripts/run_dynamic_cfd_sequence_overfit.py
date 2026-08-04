@@ -46,6 +46,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-lr", type=float, default=5e-5)
     parser.add_argument("--warmup-epochs", type=int, default=5)
     parser.add_argument("--max-grad-norm", type=float, default=1.0)
+    parser.add_argument("--max-source-speed", type=float)
+    parser.add_argument("--resume-checkpoint", type=Path)
     parser.add_argument("--rollout-finetune", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     parser.add_argument("--inference-warmup", type=int, default=50)
@@ -367,17 +369,31 @@ def main() -> None:
     if torch.cuda.is_available(): torch.cuda.manual_seed_all(args.seed)
     torch.set_float32_matmul_precision("high")
     with h5py.File(args.hdf5,"r") as h: u_ref=float(h.attrs["u_ref_m_per_s"]); l_ref=float(h.attrs["l_ref_m"])
-    normalizer=fit_diagnostic_normalizer(str(args.hdf5),u_ref_m_per_s=u_ref,l_ref_m=l_ref)
-    sequence=load_diagnostic_sequence(str(args.hdf5),normalizer,point_count=args.points)
+    normalizer=fit_diagnostic_normalizer(
+        str(args.hdf5), u_ref_m_per_s=u_ref, l_ref_m=l_ref,
+        max_speed_m_per_s=args.max_source_speed,
+    )
+    sequence=load_diagnostic_sequence(
+        str(args.hdf5), normalizer, point_count=args.points,
+        max_speed_m_per_s=args.max_source_speed,
+    )
     if sequence["state"].shape[0] != args.expected_frames:
         raise ValueError(f"sequence has {sequence['state'].shape[0]} frames, expected {args.expected_frames}")
     device=torch.device(args.device); data=tensors_to_device(sequence,device)
     model=Model(model_args(sequence["state"].shape[-1])); load=None
     if args.initialization=="geopt_pretrained": load=load_geopt_backbone(model,CHECKPOINT,expected_sha256=CHECKPOINT_SHA)
+    resume = None
+    if args.resume_checkpoint is not None:
+        checkpoint = torch.load(args.resume_checkpoint, map_location="cpu", weights_only=True)
+        model.load_state_dict(checkpoint["model"])
+        resume = {"path": str(args.resume_checkpoint.resolve()),
+                  "sha256": sha256_file(args.resume_checkpoint),
+                  "source_epoch": checkpoint.get("epoch")}
     model.to(device); optimizer_params=sum(p.numel() for p in model.parameters())
     manifest={"diagnostic_only":True,"training_data_eligible":False,"hdf5":str(args.hdf5),"hdf5_sha256":sha256_file(args.hdf5),
               "frames":args.expected_frames,"transitions":args.expected_frames-1,"points":args.points,"initialization":args.initialization,"seed":args.seed,
-              "parameter_count":optimizer_params,"checkpoint_load":load,"normalizer":normalizer.to_dict(),
+              "parameter_count":optimizer_params,"checkpoint_load":load,"resume_checkpoint":resume,
+              "source_speed_filter_m_per_s":args.max_source_speed,"normalizer":normalizer.to_dict(),
               "args":{key:(str(value) if isinstance(value,Path) else value) for key,value in vars(args).items()}}
     write_json(args.output_dir/"run_manifest.json",manifest)
     persistence_step=persistence_one_step(data); persistence_roll=rollout(None,data)
