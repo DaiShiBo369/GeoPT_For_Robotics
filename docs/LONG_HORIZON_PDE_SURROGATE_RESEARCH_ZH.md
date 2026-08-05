@@ -1,6 +1,7 @@
 # DynamicTransolver 长时程流场预测：文献调研与技术路线
 
 > 公开动态 CFD 基准的专项分析见 [EAGLE 动态 CFD 数据集调研](EAGLE_DATASET_RESEARCH_ZH.md)。
+> 论文级公开对比与跑分策略见 [DynamicTransolver 公开 Benchmark 与论文比较策略](PUBLIC_BENCHMARK_STRATEGY_ZH.md)。
 
 ## 结论摘要
 
