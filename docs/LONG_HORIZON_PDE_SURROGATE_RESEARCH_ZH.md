@@ -1,5 +1,7 @@
 # DynamicTransolver 长时程流场预测：文献调研与技术路线
 
+> 公开动态 CFD 基准的专项分析见 [EAGLE 动态 CFD 数据集调研](EAGLE_DATASET_RESEARCH_ZH.md)。
+
 ## 结论摘要
 
 当前任务可写成带时变边界条件的自回归算子：
