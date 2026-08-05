@@ -111,6 +111,10 @@ def train_trial(model: torch.nn.Module, data: dict, split: dict[str, list[int]],
     history: list[dict] = []
     best = float("inf")
     for epoch in range(1, args.epochs + 1):
+        if warmup_epochs > 0:
+            scale = min(1.0, epoch / float(warmup_epochs))
+            for group in optimizer.param_groups:
+                group["lr"] = lr * scale
         started = time.perf_counter()
         model.train()
         order = list(split["train"])
@@ -132,7 +136,8 @@ def train_trial(model: torch.nn.Module, data: dict, split: dict[str, list[int]],
             losses.append(float(loss.detach()))
         val = evaluate(model, data, split["validation"], device)
         best = min(best, val)
-        row = {"trial": trial.number, "epoch": epoch, "train_loss": float(np.mean(losses)),
+        row = {"trial": trial.number, "epoch": epoch, "lr": optimizer.param_groups[0]["lr"],
+               "train_loss": float(np.mean(losses)),
                "validation_relative_l2": val, "seconds": time.perf_counter() - started}
         history.append(row)
         append_csv(output / "epoch_history.csv", [row])
