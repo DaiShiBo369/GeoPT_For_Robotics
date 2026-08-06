@@ -44,6 +44,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=300)
     parser.add_argument("--lr", type=float, default=5e-4)
     parser.add_argument("--min-lr", type=float, default=5e-5)
+    parser.add_argument("--weight-decay", type=float, default=0.0)
     parser.add_argument("--warmup-epochs", type=int, default=5)
     parser.add_argument("--max-grad-norm", type=float, default=1.0)
     parser.add_argument("--max-source-speed", type=float)
@@ -214,7 +215,7 @@ def scheduled_lr(step: int, total: int, warmup: int, high: float, low: float) ->
 
 
 def train_teacher_forced(model: Model, data: dict, args, output: Path, persistence: dict) -> tuple[list[dict], list[dict], dict]:
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.0)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     transitions = data["state"].shape[0] - 1
     total_updates, warmup_updates = args.epochs * transitions, args.warmup_epochs * transitions
     generator = np.random.default_rng(args.seed)
@@ -265,7 +266,7 @@ def train_rollout_windows(model: Model, data: dict, output: Path, max_grad_norm:
     rows, best = [], float("inf")
     device = data["query_xyz"].device
     for window, epochs in ((4, 20), (8, 20), (16, 40)):
-        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=0.0)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=args.weight_decay)
         for epoch in range(1, epochs + 1):
             model.train()
             for start in range(0, data["state"].shape[0] - 1, window):
