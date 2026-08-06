@@ -1,5 +1,9 @@
 # H1 动态 CFD：MGN-kNN 与 SDF-GNS Pilot 报告
 
+![MGN-kNN 与 SDF-GNS pilot 汇总](figures/h1_mgn_sdf_pilot_summary.png)
+
+> 图中结果均为单轨迹过拟合诊断，不是公平架构 benchmark，也不代表未见轨迹泛化能力。
+
 ## 1. 实验定位
 
 本实验是单条 H1 动态 CFD 轨迹上的过拟合与自回归可行性 pilot，不是跨轨迹、跨步态或跨机器人泛化实验。
