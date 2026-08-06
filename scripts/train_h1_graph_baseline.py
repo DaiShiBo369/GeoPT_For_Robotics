@@ -9,12 +9,17 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 import time
 from pathlib import Path
 
 import h5py
 import numpy as np
 import torch
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from data_provider.dynamic_cfd import DynamicStateNormalizer, nested_point_indices
 from dynamic_cfd.graph_baselines import build_graph_model
