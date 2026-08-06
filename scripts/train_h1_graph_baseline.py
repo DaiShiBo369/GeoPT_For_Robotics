@@ -106,7 +106,57 @@ def main() -> None:
     (args.output / "history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
     with (args.output / "history.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=("epoch", "loss", "elapsed_s")); writer.writeheader(); writer.writerows(history)
-    (args.output / "run_manifest.json").write_text(json.dumps({"hdf5": str(args.hdf5), "model": args.model, "points": len(indices), "epochs": args.epochs, "diagnostic_only": True, "device": str(device)}, indent=2), encoding="utf-8")
+    relative_l2 = []
+    persistence_l2 = []
+    inference_ms = []
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    model.eval()
+    with h5py.File(args.hdf5, "r") as source, torch.inference_mode():
+        xyz_t = torch.from_numpy(xyz).unsqueeze(0).to(device)
+        for frame in range(transition_count):
+            prev_raw = np.asarray(source["state_raw"][frame, indices], dtype=np.float32)
+            target_raw = np.asarray(source["state_raw"][frame + 1, indices], dtype=np.float32)
+            prev_mask = np.asarray(source["valid_mask"][frame, indices], dtype=bool) & np.asarray(source["fluid_mask"][frame, indices], dtype=bool)
+            target_mask = np.asarray(source["valid_mask"][frame + 1, indices], dtype=bool) & np.asarray(source["fluid_mask"][frame + 1, indices], dtype=bool)
+            previous = np.zeros_like(prev_raw); target = np.zeros_like(target_raw)
+            previous[prev_mask] = normalizer.encode(prev_raw[prev_mask]); target[target_mask] = normalizer.encode(target_raw[target_mask])
+            previous_t = torch.from_numpy(previous).unsqueeze(0).to(device)
+            target_t = torch.from_numpy(target).unsqueeze(0).to(device)
+            static_t = torch.from_numpy(np.asarray(source["static_fx"][frame + 1, indices], dtype=np.float32)).unsqueeze(0).to(device)
+            boundary_t = torch.from_numpy(np.asarray(source["boundary_feat"][frame, indices], dtype=np.float32)).unsqueeze(0).to(device)
+            mask_t = torch.from_numpy(target_mask).unsqueeze(0).to(device)
+            weight_t = torch.from_numpy(target_mask.astype(np.float32)).unsqueeze(0).to(device)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            started = time.perf_counter()
+            prediction = model(xyz_t, static_t, previous_t, boundary_t)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            inference_ms.append((time.perf_counter() - started) * 1000.0)
+            relative_l2.append(float(weighted_relative_l2(prediction, target_t, mask_t, weight_t).mean()))
+            persistence_l2.append(float(weighted_relative_l2(previous_t, target_t, mask_t, weight_t).mean()))
+    peak_memory_mib = float(torch.cuda.max_memory_allocated(device) / 2**20) if device.type == "cuda" else None
+    summary = {
+        "model": args.model,
+        "points": len(indices),
+        "epochs": args.epochs,
+        "transitions": transition_count,
+        "one_step_relative_l2_mean": float(np.mean(relative_l2)),
+        "persistence_relative_l2_mean": float(np.mean(persistence_l2)),
+        "inference_ms_mean": float(np.mean(inference_ms)),
+        "inference_ms_p95": float(np.percentile(inference_ms, 95)),
+        "peak_memory_mib": peak_memory_mib,
+        "parameters": sum(parameter.numel() for parameter in model.parameters()),
+        "diagnostic_only": True,
+    }
+    (args.output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (args.output / "run_manifest.json").write_text(json.dumps({
+        "hdf5": str(args.hdf5), "model": args.model, "points": len(indices),
+        "k": args.k, "hidden": args.hidden, "processors": args.processors,
+        "epochs": args.epochs, "max_transitions": args.max_transitions,
+        "seed": args.seed, "diagnostic_only": True, "device": str(device)
+    }, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
