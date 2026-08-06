@@ -58,6 +58,7 @@ def main() -> None:
         # Fit only on the available diagnostic trajectory; report this explicitly.
         raw = np.asarray(source["state_raw"][:, indices], dtype=np.float32)
         valid = np.asarray(source["valid_mask"][:, indices], dtype=bool) & np.asarray(source["fluid_mask"][:, indices], dtype=bool)
+        loss_weight = np.asarray(source["loss_weight"][indices], dtype=np.float32)
         u_ref = float(source.attrs.get("u_ref_m_per_s", 1.0))
         l_ref = float(source.attrs.get("l_ref_m", 1.0))
     probe = DynamicStateNormalizer(u_ref_m_per_s=u_ref, l_ref_m=l_ref,
@@ -87,7 +88,7 @@ def main() -> None:
                 static_fx = np.asarray(source["static_fx"][frame + 1, indices], dtype=np.float32)
                 boundary = np.asarray(source["boundary_feat"][frame, indices], dtype=np.float32)
                 mask = torch.from_numpy(target_mask).unsqueeze(0).to(device)
-                weight = torch.from_numpy(target_mask.astype(np.float32)).unsqueeze(0).to(device)
+                weight = torch.from_numpy(loss_weight).unsqueeze(0).to(device)
                 xyz_t = torch.from_numpy(xyz).unsqueeze(0).to(device)
                 static_t = torch.from_numpy(static_fx).unsqueeze(0).to(device)
                 prev_t = torch.from_numpy(previous).unsqueeze(0).to(device)
@@ -126,7 +127,7 @@ def main() -> None:
             static_t = torch.from_numpy(np.asarray(source["static_fx"][frame + 1, indices], dtype=np.float32)).unsqueeze(0).to(device)
             boundary_t = torch.from_numpy(np.asarray(source["boundary_feat"][frame, indices], dtype=np.float32)).unsqueeze(0).to(device)
             mask_t = torch.from_numpy(target_mask).unsqueeze(0).to(device)
-            weight_t = torch.from_numpy(target_mask.astype(np.float32)).unsqueeze(0).to(device)
+            weight_t = torch.from_numpy(loss_weight).unsqueeze(0).to(device)
             if device.type == "cuda":
                 torch.cuda.synchronize(device)
             started = time.perf_counter()
