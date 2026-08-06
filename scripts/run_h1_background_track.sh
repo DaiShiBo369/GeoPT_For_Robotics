@@ -18,8 +18,8 @@ case "$TRACK" in
     mkdir -p "$SMOKE" "$PILOT"
     if [[ ! -s "$SMOKE/study_summary.json" ]]; then
       "$PYTHON" scripts/autotune_dynamic_cfd.py \
-        --hdf5 "$DATA" --output-dir "$SMOKE" --n-trials 2 --epochs 3 \
-        --points 512 --device cuda --storage "$SMOKE/study.db"
+        --hdf5 "$DATA" --output-dir "$SMOKE" --n-trials 1 --epochs 1 \
+        --points 8192 --device cuda --storage "$SMOKE/study.db"
     fi
     if [[ ! -s "$PILOT/study_summary.json" ]]; then
       "$PYTHON" scripts/autotune_dynamic_cfd.py \
