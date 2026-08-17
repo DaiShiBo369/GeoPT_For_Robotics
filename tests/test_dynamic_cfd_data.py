@@ -189,6 +189,31 @@ class DynamicCFDDataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
             load_trajectory_manifest(self.manifest_path, verify_hashes=True)
 
+    def test_transition_quality_is_hash_verified_and_filters_samples(self):
+        audit = self.root / "transition_audit.csv"
+        audit.write_text("trajectory_id,frame,accepted\nh1_train,1,False\n", encoding="utf-8")
+        digest = hashlib.sha256(audit.read_bytes()).hexdigest()
+        entries = self._manifest_entries()
+        entries[0]["transition_quality"] = {
+            "audit_path": str(audit),
+            "audit_sha256": digest,
+            "accepted_transition_indices": [0],
+            "rejected_transition_indices": [1],
+        }
+        self._write_manifest(entries)
+
+        manifest = load_trajectory_manifest(self.manifest_path)
+        self.assertEqual(manifest.records[0].accepted_transition_indices, (0,))
+        normalizer = self._normalizer()
+        dataset = DynamicCFDOneStepDataset(manifest, "train", normalizer)
+        self.addCleanup(dataset.close)
+        self.assertEqual(len(dataset), 1)
+        self.assertEqual(int(dataset[0]["time_index"]), 0)
+
+        audit.write_text("modified", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "audit SHA256 mismatch"):
+            load_trajectory_manifest(self.manifest_path)
+
     def test_hdf5_schema_validation_accepts_valid_file_and_rejects_shape_drift(self):
         path = self.root / "trajectory_0.h5"
         shape = validate_trajectory_hdf5(path)

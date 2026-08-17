@@ -255,3 +255,121 @@ def load_geopt_backbone(
         "excluded_keys": sorted(legacy_head_keys),
         "new_keys": sorted(expected_missing),
     }
+
+
+def load_geopt_backbone_truncated(
+    model: Model,
+    checkpoint_path: str | Path,
+    expected_sha256: str | None = None,
+) -> dict:
+    """Initialize a smaller DynamicTransolver from a prefix of the GeoPT backbone.
+
+    GeoPT_8layers.pt uses hidden=256, heads=8 and slices=32, while the
+    parameter-matched DynamicTransolver uses hidden=64, heads=4 and slices=18.
+    The strict loader cannot transplant between these shapes. This derived
+    initializer keeps the first ``target_size`` entries on every axis of each
+    source tensor, i.e. the first hidden channels, the first attention heads
+    and the first slice tokens. It must be reported as a truncated GeoPT-derived
+    initialization and never as a strict GeoPT transplant.
+    """
+    checkpoint_path = Path(checkpoint_path)
+    actual_sha256 = sha256_file(checkpoint_path)
+    if expected_sha256 is not None and actual_sha256 != expected_sha256:
+        raise RuntimeError(
+            f"GeoPT checkpoint SHA256 mismatch: {actual_sha256} != {expected_sha256}"
+        )
+
+    source = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    if not isinstance(source, Mapping) or not all(
+        isinstance(value, torch.Tensor) for value in source.values()
+    ):
+        raise RuntimeError("GeoPT checkpoint must be a plain tensor state_dict")
+
+    target = model.state_dict()
+    target_backbone_keys = _backbone_keys(target)
+    legacy_head_keys = _legacy_head_keys(model)
+    source_backbone_keys = set(source) - legacy_head_keys
+    if source_backbone_keys != target_backbone_keys:
+        missing = sorted(target_backbone_keys - source_backbone_keys)
+        unexpected = sorted(source_backbone_keys - target_backbone_keys)
+        raise RuntimeError(
+            "GeoPT backbone key mismatch for truncated load; "
+            f"missing={missing}, unexpected={unexpected}"
+        )
+
+    sliced: dict[str, torch.Tensor] = {}
+    tensor_mapping: list[dict] = []
+    for key in sorted(target_backbone_keys):
+        source_tensor = source[key]
+        target_tensor = target[key]
+        if source_tensor.ndim != target_tensor.ndim:
+            raise RuntimeError(
+                f"GeoPT tensor rank mismatch for {key}: "
+                f"{source_tensor.ndim} != {target_tensor.ndim}"
+            )
+        cuts: list[slice] = []
+        for axis, (source_size, target_size) in enumerate(
+            zip(source_tensor.shape, target_tensor.shape)
+        ):
+            if source_size < target_size:
+                raise RuntimeError(
+                    f"GeoPT tensor {key} axis {axis} is smaller than the target: "
+                    f"{source_size} < {target_size}"
+                )
+            cuts.append(slice(0, target_size))
+        truncated = source_tensor[tuple(cuts)]
+        if truncated.shape != target_tensor.shape:
+            raise RuntimeError(
+                f"truncated GeoPT tensor shape mismatch for {key}: "
+                f"{tuple(truncated.shape)} != {tuple(target_tensor.shape)}"
+            )
+        sliced[key] = truncated
+        tensor_mapping.append(
+            {
+                "key": key,
+                "source_shape": list(source_tensor.shape),
+                "target_shape": list(target_tensor.shape),
+            }
+        )
+
+    load_result = model.load_state_dict(sliced, strict=False)
+    expected_missing = set(target) - target_backbone_keys
+    if set(load_result.missing_keys) != expected_missing or load_result.unexpected_keys:
+        raise RuntimeError(
+            "Unexpected truncated-load result: "
+            f"missing={load_result.missing_keys}, unexpected={load_result.unexpected_keys}"
+        )
+
+    loaded_state = model.state_dict()
+    unequal = [
+        key
+        for key in sorted(target_backbone_keys)
+        if not torch.equal(loaded_state[key].cpu(), sliced[key].cpu())
+    ]
+    if unequal:
+        raise RuntimeError(f"truncated GeoPT tensors changed during load: {unequal}")
+
+    sliced_count = sum(
+        1
+        for entry in tensor_mapping
+        if tuple(entry["source_shape"]) != tuple(entry["target_shape"])
+    )
+    return {
+        "path": str(checkpoint_path),
+        "sha256": actual_sha256,
+        "mode": "geopt_truncated_prefix",
+        "strict_geopt_transplant": False,
+        "source_hidden_dim": int(source["placeholder"].shape[0]),
+        "target_hidden_dim": int(model.args.n_hidden),
+        "target_heads": int(model.args.n_heads),
+        "target_slices": int(model.args.slice_num),
+        "loaded_tensor_count": len(target_backbone_keys),
+        "sliced_tensor_count": sliced_count,
+        "unchanged_tensor_count": len(tensor_mapping) - sliced_count,
+        "excluded_legacy_head_keys": sorted(legacy_head_keys),
+        "new_keys": sorted(expected_missing),
+        "note": (
+            "Prefix-truncated GeoPT-derived initialization; not a strict GeoPT "
+            "weight transplant. Keep the first target_size entries on every axis."
+        ),
+    }

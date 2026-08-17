@@ -1,0 +1,41 @@
+{
+  "generated_by": "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/scripts/render_h1_16wind_train_loss_by_wind.py",
+  "sources": {
+    "500": "/essfs10/daishibo/data/geopt_dynamic_cfd_runs/h1_16wind_fullpoint_500update_full_v1",
+    "1500": "/essfs10/daishibo/data/geopt_dynamic_cfd_runs/h1_16wind_fullpoint_1500update_full_v1"
+  },
+  "trace_rows": 24000,
+  "training_winds": {
+    "500": [
+      "h1_u2_yaw_m20",
+      "h1_u2_yaw_p0",
+      "h1_u2_yaw_p20",
+      "h1_u4_yaw_m20",
+      "h1_u4_yaw_p20",
+      "h1_u6_yaw_m20",
+      "h1_u6_yaw_p20",
+      "h1_u8_yaw_m20",
+      "h1_u8_yaw_p0",
+      "h1_u8_yaw_p20"
+    ],
+    "1500": [
+      "h1_u2_yaw_m20",
+      "h1_u2_yaw_p0",
+      "h1_u2_yaw_p20",
+      "h1_u4_yaw_m20",
+      "h1_u4_yaw_p20",
+      "h1_u6_yaw_m20",
+      "h1_u6_yaw_p20",
+      "h1_u8_yaw_m20",
+      "h1_u8_yaw_p0",
+      "h1_u8_yaw_p20"
+    ]
+  },
+  "sampling_contract": "same seed and epoch select the same transition across all four models",
+  "scatter_color": "input frame index t; supervised target is frame t+1",
+  "trend": "median across all three seeds within 50-update bins (500) or 100-update bins (1500)",
+  "outputs": [
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/h1_16wind_train_loss_by_wind_20260816/1500_update_train_loss_by_wind_zh.png",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/h1_16wind_train_loss_by_wind_20260816/500_update_train_loss_by_wind_zh.png"
+  ]
+}

@@ -25,6 +25,8 @@ class TrajectoryRecord:
     training_data_eligible: bool
     point_bank_id: str
     sha256: str | None = None
+    accepted_transition_indices: tuple[int, ...] | None = None
+    transition_quality_audit_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,42 @@ def load_trajectory_manifest(
                         f"{actual_sha256} != {sha256}"
                     )
 
+        quality = entry.get("transition_quality")
+        accepted_transitions: tuple[int, ...] | None = None
+        audit_sha256: str | None = None
+        if quality is not None:
+            if not isinstance(quality, Mapping):
+                raise ValueError(f"trajectories[{index}].transition_quality must be a JSON object")
+            accepted = quality.get("accepted_transition_indices")
+            audit_sha256 = quality.get("audit_sha256")
+            if not isinstance(accepted, list) or not accepted:
+                raise ValueError("transition_quality.accepted_transition_indices must be a non-empty list")
+            if any(type(frame) is not int or frame < 0 for frame in accepted):
+                raise ValueError("accepted_transition_indices must contain non-negative integers")
+            if len(set(accepted)) != len(accepted):
+                raise ValueError("accepted_transition_indices must be unique")
+            if not isinstance(audit_sha256, str) or len(audit_sha256) != 64:
+                raise ValueError("transition_quality.audit_sha256 must be a SHA256 hex digest")
+            try:
+                int(audit_sha256, 16)
+            except ValueError as error:
+                raise ValueError("transition_quality.audit_sha256 must be a SHA256 hex digest") from error
+            audit_path_value = quality.get("audit_path")
+            if not isinstance(audit_path_value, str) or not audit_path_value:
+                raise ValueError("transition_quality.audit_path must be a non-empty string")
+            audit_path = Path(audit_path_value)
+            if not audit_path.is_absolute():
+                audit_path = path.parent / audit_path
+            audit_path = audit_path.resolve()
+            if not audit_path.is_file():
+                raise ValueError(f"transition quality audit does not exist: {audit_path}")
+            digest = hashlib.sha256(audit_path.read_bytes()).hexdigest()
+            if digest != audit_sha256:
+                raise ValueError(
+                    f"transition quality audit SHA256 mismatch for {trajectory_id}: {digest} != {audit_sha256}"
+                )
+            accepted_transitions = tuple(sorted(accepted))
+
         ids.add(trajectory_id)
         paths.add(hdf5_path)
         records.append(
@@ -156,6 +194,8 @@ def load_trajectory_manifest(
                 training_data_eligible=eligible,
                 point_bank_id=point_bank_id,
                 sha256=sha256,
+                accepted_transition_indices=accepted_transitions,
+                transition_quality_audit_sha256=audit_sha256,
             )
         )
 
@@ -519,14 +559,29 @@ class DynamicStateNormalizer:
                 channel_sum = np.zeros(shape.state_dim, dtype=np.float64)
                 channel_square_sum = np.zeros(shape.state_dim, dtype=np.float64)
 
+            accepted = record.accepted_transition_indices
+            frame_indices = range(shape.frames) if accepted is None else sorted(
+                {frame for transition in accepted for frame in (transition, transition + 1)}
+            )
             with h5py.File(record.hdf5_path, "r") as handle:
-                for frame in range(shape.frames):
-                    valid = np.asarray(handle["valid_mask"][frame, indices]).astype(bool)
-                    fluid = np.asarray(handle["fluid_mask"][frame, indices]).astype(bool)
+                full_subset = indices.size == shape.points and np.array_equal(
+                    indices, np.arange(shape.points)
+                )
+                for frame in frame_indices:
+                    if full_subset:
+                        valid = np.asarray(handle["valid_mask"][frame]).astype(bool)
+                        fluid = np.asarray(handle["fluid_mask"][frame]).astype(bool)
+                        raw_state = np.asarray(handle["state_raw"][frame])
+                    else:
+                        # Shared-filesystem HDF5 fancy indexing issues tens of thousands
+                        # of noncontiguous reads. Read one compact source frame instead.
+                        valid = np.asarray(handle["valid_mask"][frame])[indices].astype(bool)
+                        fluid = np.asarray(handle["fluid_mask"][frame])[indices].astype(bool)
+                        raw_state = np.asarray(handle["state_raw"][frame])[indices]
                     active = valid & fluid
                     if not np.any(active):
                         continue
-                    state = np.asarray(handle["state_raw"][frame, indices])[active]
+                    state = raw_state[active]
                     transformed = probe._nondimensionalize(state)
                     if not np.isfinite(transformed).all():
                         raise ValueError(
@@ -557,6 +612,10 @@ def _take_points(
     *,
     frame: int | None = None,
 ) -> np.ndarray:
+    if point_indices.size == dataset.shape[0 if frame is None else 1] and np.array_equal(
+        point_indices, np.arange(point_indices.size)
+    ):
+        return np.asarray(dataset[:] if frame is None else dataset[frame])
     order = np.argsort(point_indices)
     sorted_indices = point_indices[order]
     if frame is None:
@@ -599,6 +658,13 @@ class DynamicCFDOneStepDataset(Dataset):
             if record.point_bank_id in bank_sizes and bank_sizes[record.point_bank_id] != shape.points:
                 raise ValueError(f"point bank {record.point_bank_id!r} has inconsistent point counts")
             bank_sizes[record.point_bank_id] = shape.points
+            accepted = record.accepted_transition_indices
+            if accepted is None:
+                accepted = tuple(range(shape.frames - 1))
+            if accepted[-1] >= shape.frames - 1:
+                raise ValueError(
+                    f"trajectory {record.trajectory_id} has an out-of-range transition index"
+                )
             self._shapes.append(shape)
             self._point_indices.append(
                 nested_point_indices(
@@ -608,7 +674,7 @@ class DynamicCFDOneStepDataset(Dataset):
                     point_bank_id=record.point_bank_id,
                 )
             )
-            self._samples.extend((record_index, frame) for frame in range(shape.frames - 1))
+            self._samples.extend((record_index, frame) for frame in accepted)
 
     def __len__(self) -> int:
         return len(self._samples)
@@ -685,6 +751,7 @@ class DynamicCFDOneStepDataset(Dataset):
             "loss_mask": torch.from_numpy(np.ascontiguousarray(loss_mask, dtype=bool)),
             "loss_weight": torch.from_numpy(loss_weight),
             "trajectory_id": record.trajectory_id,
+            "sample_index": torch.tensor(index, dtype=torch.int64),
             "time_index": torch.tensor(frame, dtype=torch.int64),
             "time_current": torch.tensor(float(times[frame]), dtype=torch.float64),
             "time_next": torch.tensor(float(times[frame + 1]), dtype=torch.float64),
