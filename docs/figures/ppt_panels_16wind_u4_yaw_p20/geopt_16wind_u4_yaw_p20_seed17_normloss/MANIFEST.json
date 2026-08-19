@@ -1,0 +1,73 @@
+{
+  "count": 14,
+  "run_name": "geopt_16wind_u4_yaw_p20_seed17_normloss",
+  "skip_existing": false,
+  "transparent": false,
+  "no_axes": false,
+  "skipped_existing": [],
+  "rendered_count": 14,
+  "kinds": [
+    "colorbar",
+    "error",
+    "gt",
+    "pred"
+  ],
+  "times_s": [
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "requested_times_s": [
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "window_m": {
+    "x": [
+      -0.8,
+      1.8
+    ],
+    "y": [
+      -1.0,
+      1.0
+    ],
+    "z": [
+      -1.0,
+      1.0
+    ]
+  },
+  "axis_label_fontsize": 16.0,
+  "axis_tick_fontsize": 16.0,
+  "colorbar_label_fontsize": 54.0,
+  "colorbar_tick_fontsize": 54.0,
+  "groups": {
+    "flow_panels": [
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_truth_t0250.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_prediction_t0250.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_truth_t0500.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_prediction_t0500.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_truth_t0750.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_prediction_t0750.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_truth_t1000.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_prediction_t1000.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/flow_speed_colorbar.png"
+    ],
+    "error_panels": [
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/error_t0250.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/error_t0500.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/error_t0750.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/error_t1000.png",
+      "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/ppt_panels_16wind_u4_yaw_p20/geopt_16wind_u4_yaw_p20_seed17_normloss/error_vector_colorbar.png"
+    ]
+  },
+  "note": "Standalone 3D panels for PPT composition (GT / pred / error)",
+  "error_definition": "L2 norm of predicted minus true velocity vector",
+  "robot_geometry_dir": "/essfs10/qianrui/data/geopt/data/h1_robot_geometry_sequence",
+  "robot_surface_mode": "openfoam_mesh_aligned",
+  "mesh_aligned": true,
+  "plot_zoom": 1.0,
+  "crop_to_content": false,
+  "crop_padding": 6
+}

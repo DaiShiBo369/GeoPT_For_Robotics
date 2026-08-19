@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-08-18T13:44:29+00:00",
+  "run_root": "/essfs10/daishibo/data/geopt_dynamic_cfd_runs/h1_16wind_full_training_multistage_v1/runs",
+  "models": {
+    "dynamic_geopt": "DynamicTransolver+GeoPT",
+    "dynamic_scratch": "DynamicTransolver scratch",
+    "mgn_knn": "MGN-kNN",
+    "sdf_gns": "SDF-GNS"
+  },
+  "seeds": [
+    17,
+    29,
+    43
+  ],
+  "total_updates": 3000,
+  "points": 250000,
+  "figures": [
+    "stage_a_3000update_aggregate_validation_zh.png",
+    "stage_a_3000update_final_probe_zh.png",
+    "stage_a_3000update_loss_curves_with_persistence_zh.png",
+    "stage_a_3000update_loss_curves_zh.png",
+    "stage_a_3000update_per_seed_validation_199_zh.png",
+    "stage_a_3000update_test_rollout_csv_lines_first30_linear_zh.png",
+    "stage_a_3000update_test_rollout_csv_lines_full199_linear_zh.png",
+    "stage_a_3000update_test_rollout_first30_csv_table_dynamic_geopt_zh.png",
+    "stage_a_3000update_test_rollout_first30_csv_table_dynamic_scratch_zh.png",
+    "stage_a_3000update_test_rollout_first30_csv_table_mgn_knn_zh.png",
+    "stage_a_3000update_test_rollout_first30_csv_table_sdf_gns_zh.png",
+    "stage_a_3000update_test_rollout_model_vs_persistence_by_wind_zh.png",
+    "stage_a_3000update_test_rollout_model_vs_persistence_first30_linear_by_wind_zh.png",
+    "stage_a_3000update_test_rollout_model_vs_persistence_first30_linear_zh.png",
+    "stage_a_3000update_test_rollout_model_vs_persistence_zh.png",
+    "stage_a_3000update_train_loss_by_wind_zh.png",
+    "stage_a_3000update_validation_persistence_absolute_mse_zh.png"
+  ],
+  "caveats": [
+    "DynamicTransolver+GeoPT 的三种子训练轨迹完全一致（确定性预训练初始化、dropout=0、共享固定 window schedule），因此该组在统计上只有 1 个独立重复，不按 n=3 解释。",
+    "checkpoint 以 validation 199-step relative L2 为主排序指标。"
+  ],
+  "validation_persistence": {
+    "schema_version": 1,
+    "generated_at": "2026-08-18T13:58:34+00:00",
+    "definition": "persistence: the first input frame state is reused as the prediction for every later rollout step",
+    "mse_definition": "weighted masked channel MSE in normalized state space (same as rollout_trajectory.per_step_mse during training validation)",
+    "validation_trajectories": [
+      "h1_u4_yaw_p0",
+      "h1_u6_yaw_p0"
+    ],
+    "max_steps": 199,
+    "points": 250000,
+    "subset_seed": 20260803,
+    "per_step_mse_mean_final": 0.36940330266952515,
+    "per_step_mse_mean_step1": 0.04864378273487091,
+    "per_trajectory": [
+      {
+        "trajectory_id": "h1_u4_yaw_p0",
+        "mse_mean": 0.22650211132201717,
+        "mse_final": 0.28797346353530884
+      },
+      {
+        "trajectory_id": "h1_u6_yaw_p0",
+        "mse_mean": 0.42316630478929634,
+        "mse_final": 0.45083314180374146
+      }
+    ]
+  },
+  "test_rollout_overlay": {
+    "source": "stage_a_test_evaluation.json (four models, seed 17, formal 3000-update runs)",
+    "test_winds": [
+      "h1_u3_yaw_m10",
+      "h1_u3_yaw_p10",
+      "h1_u7_yaw_m10",
+      "h1_u7_yaw_p10"
+    ],
+    "per_step_mse_mean_model_geopt": 1.1872425079345703,
+    "per_step_mse_mean_model_scratch": 0.9722782708704472,
+    "per_step_mse_mean_persistence": 0.43895331025123596,
+    "generated_at": "2026-08-19T11:36:50+00:00",
+    "per_step_mse_mean_model_mgn": 1.102308377623558,
+    "per_step_mse_mean_model_sdf": 1.3194428086280823
+  }
+}

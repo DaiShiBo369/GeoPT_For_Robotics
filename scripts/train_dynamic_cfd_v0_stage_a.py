@@ -2,8 +2,8 @@
 """Stage A of the H1 16-wind multistage protocol.
 
 Teacher-forced one-step updates inside the frozen no-replacement 25-step
-windows. The loss is wind-balanced (L_balanced = w_c * L_raw), the train probe
-is fixed, and checkpoints are selected from multi-horizon validation rollouts.
+windows. The loss can be raw or wind-balanced, the train probe is fixed, and
+checkpoints are selected from multi-horizon validation rollouts.
 """
 from __future__ import annotations
 
@@ -78,6 +78,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--subset-seed", type=int, default=20260803)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--total-updates", type=int, default=3000)
+    parser.add_argument(
+        "--loss-mode",
+        choices=("raw", "balanced"),
+        default="balanced",
+        help="optimize raw MSE or the frozen per-wind balanced MSE",
+    )
     parser.add_argument("--lr", type=float, default=1.0e-4)
     parser.add_argument("--weight-decay", type=float, default=1.0e-5)
     parser.add_argument("--max-grad-norm", type=float, default=1.0)
@@ -333,6 +339,8 @@ def main() -> None:
         normalizer_sha256=normalizer_source["sha256"],
         train_trajectory_ids=train_trajectory_ids,
     )
+    if args.loss_mode == "raw":
+        wind_weights = {trajectory_id: 1.0 for trajectory_id in train_trajectory_ids}
     window_payload, probe_payload, flat_schedule = load_stage0_artifacts(
         args.window_manifest,
         args.probe_manifest,
@@ -394,6 +402,7 @@ def main() -> None:
         },
         "model_name": args.model,
         "initialization": args.initialization,
+        "loss_mode": args.loss_mode,
         "checkpoint_load": load_manifest,
         "seed": args.seed,
         "points": args.points,

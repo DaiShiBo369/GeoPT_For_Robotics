@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-08-18T13:58:34+00:00",
+  "definition": "persistence: the first input frame state is reused as the prediction for every later rollout step",
+  "mse_definition": "weighted masked channel MSE in normalized state space (same as rollout_trajectory.per_step_mse during training validation)",
+  "validation_trajectories": [
+    "h1_u4_yaw_p0",
+    "h1_u6_yaw_p0"
+  ],
+  "max_steps": 199,
+  "points": 250000,
+  "subset_seed": 20260803,
+  "per_step_mse_mean_final": 0.36940330266952515,
+  "per_step_mse_mean_step1": 0.04864378273487091,
+  "per_trajectory": [
+    {
+      "trajectory_id": "h1_u4_yaw_p0",
+      "mse_mean": 0.22650211132201717,
+      "mse_final": 0.28797346353530884
+    },
+    {
+      "trajectory_id": "h1_u6_yaw_p0",
+      "mse_mean": 0.42316630478929634,
+      "mse_final": 0.45083314180374146
+    }
+  ]
+}
