@@ -49,6 +49,9 @@ def _parser() -> argparse.ArgumentParser:
     error_map_3d.add_argument("--initialization", default="pretrained", choices=("pretrained", "scratch"))
     error_map_3d.add_argument("--seed", type=int, default=17)
     error_map_3d.add_argument("--case-id")
+    convergence = commands.add_parser("plot-convergence")
+    convergence.add_argument("--task", default="volume", choices=("volume", "surface"))
+    convergence.add_argument("--seed", type=int, default=17)
     commands.add_parser("report")
     return parser
 
@@ -110,6 +113,9 @@ def main(argv=None) -> None:
         result = {"figures": [str(path) for path in visualize_error_maps_3d(
             config, args.initialization, args.seed, args.case_id
         )]}
+    elif args.command == "plot-convergence":
+        from .convergence import plot_convergence
+        result = plot_convergence(config, args.task, args.seed)
     elif args.command == "report":
         from .report import build_report
         result = {"report": str(build_report(config))}

@@ -7,6 +7,7 @@ import numpy as np
 
 
 def build_report(config: dict) -> Path:
+    from .convergence import plot_convergence
     from .visualize import visualize_all
 
     metrics_root = Path(config["run_root"]) / "metrics"
@@ -46,6 +47,8 @@ def build_report(config: dict) -> Path:
     train_summary = json.loads(train_summary_path.read_text(encoding="utf-8")) if train_summary_path.exists() else {}
     history = json.loads(history_path.read_text(encoding="utf-8")) if history_path.exists() else []
     best_epoch = min(history, key=lambda row: row["validation_relative_l2"])["epoch"] if history else "未知"
+    convergence_result = plot_convergence(config, "volume", 17)
+    convergence_summary = convergence_result["summary"]
 
     lines.extend(["", "## 计算与训练状态", "",
                   f"- 正确迎风方向：`(-U cos(yaw), -U sin(yaw), 0)`；H1 身体前向为 `+X`。",
@@ -65,6 +68,25 @@ def build_report(config: dict) -> Path:
                 f"{case['speed_mae_m_s']:.6f} | {case['pressure_rmse_pa']:.6f} | "
                 f"{case['inference_seconds']:.3f} | {case['inference_speedup']:.0f}x |"
             )
+    pretrained_convergence = convergence_summary["runs"]["pretrained"]
+    scratch_convergence = convergence_summary["runs"]["scratch"]
+    lines.extend(["", "## 收敛速度", "",
+                  "| 验证相对 L2 阈值 | GeoPT 预训练 epoch | 随机初始化 epoch |",
+                  "|---:|---:|---:|"])
+    for threshold in ("0.50", "0.40", "0.35", "0.30"):
+        lines.append(
+            f"| {threshold} | {pretrained_convergence['epochs_to_threshold'][threshold]} | "
+            f"{scratch_convergence['epochs_to_threshold'][threshold]} |"
+        )
+    lines.extend([
+        "",
+        f"达到 scratch 最佳验证误差 `{convergence_summary['scratch_best_target']:.6f}` 时，"
+        f"预训练需要 {convergence_summary['epochs_to_scratch_best_target']['pretrained']} epochs，"
+        f"scratch 需要 {convergence_summary['epochs_to_scratch_best_target']['scratch']} epochs，"
+        f"对应 {convergence_summary['pretrained_convergence_speedup_to_scratch_best']:.2f} 倍收敛速度，"
+        f"所需 epoch 减少 {convergence_summary['pretrained_epoch_reduction_to_scratch_best_percent']:.2f}%。",
+        f"逐 epoch loss 位于 `{convergence_result['epoch_losses_csv']}`；收敛图位于 `{convergence_result['figure_png']}`。",
+    ])
     figure_dir = run_root / "figures/volume/pretrained/seed_17"
     lines.extend(["", "## 图表", "",
                   f"二维误差图、三维误差图及 OpenFOAM/GeoPT 对比图位于 `{figure_dir}`。",

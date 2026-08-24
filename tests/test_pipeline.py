@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
+from geopt_robotics.convergence import summarize_histories
 from geopt_robotics.dataset import normalize_geometry, surface_features, volume_features
 from geopt_robotics.openfoam import convergence_status
 from geopt_robotics.openfoam import _write_case_files
@@ -134,3 +135,22 @@ def test_mesh_quality_gate(tmp_path: Path):
     quality = mesh_quality(log)
     assert quality["accepted"]
     assert quality["cells"] == 12345
+
+
+def test_convergence_summary_reports_epochs_to_common_target():
+    histories = {
+        "pretrained": [
+            {"epoch": 1, "train_mse": 1.0, "validation_relative_l2": 0.5},
+            {"epoch": 2, "train_mse": 0.5, "validation_relative_l2": 0.3},
+        ],
+        "scratch": [
+            {"epoch": 1, "train_mse": 1.2, "validation_relative_l2": 0.6},
+            {"epoch": 2, "train_mse": 0.8, "validation_relative_l2": 0.4},
+            {"epoch": 3, "train_mse": 0.6, "validation_relative_l2": 0.3},
+        ],
+    }
+    summary = summarize_histories(histories)
+    assert summary["common_epoch_horizon"] == 2
+    assert summary["runs"]["pretrained"]["epochs_to_threshold"]["0.30"] == 2
+    assert summary["epochs_to_scratch_best_target"] == {"pretrained": 2, "scratch": 3}
+    assert np.isclose(summary["pretrained_convergence_speedup_to_scratch_best"], 1.5)

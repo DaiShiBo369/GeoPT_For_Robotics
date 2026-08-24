@@ -8,7 +8,7 @@
 
 ## 1. 本周结论摘要
 
-本周工作不再以 Alpha Wrap 几何修复为主要结果。Alpha Wrap 是上周打通 CFD 几何入口的前置成果；本周的新增结果是：
+本周的新增结果是：
 
 1. 修正 H1 正面迎风方向并重新计算全部 16 个稳态 CFD 工况；
 2. 建立 10/2/4 的训练、验证、测试划分，测试风速和偏航角在训练中均未出现；
@@ -158,7 +158,24 @@ U = (-speed*cos(yaw), -speed*sin(yaw), 0)
 | GeoPT 预训练 | 0.394739 m/s | 1.918858 Pa | 0.285904 s |
 | 随机初始化 | 0.307526 m/s | 2.068425 Pa | 0.285654 s |
 
-该结果需要谨慎解释：预训练在验证误差、四通道综合误差和压力 RMSE 上更好，但 scratch 的速度模长 MAE 更低。当前单 seed 结果说明预训练存在有限的综合收益，尚不足以证明它在所有速度指标上稳定优于从头训练。
+当前单 seed 结果说明预训练存在有限的综合收益，尚不足以证明它在所有速度指标上稳定优于从头训练。
+
+### 8.1 收敛速度
+
+训练过程完整保存了每个 epoch 的训练 MSE 和验证相对 L2。下表使用相同验证集，统计验证误差首次不高于固定阈值时的 epoch：
+
+| 验证相对 L2 阈值 | GeoPT 预训练 | 随机初始化 | 预训练减少的 epoch |
+|---:|---:|---:|---:|
+| 0.50 | 55 | 102 | 47 |
+| 0.40 | 120 | 202 | 82 |
+| 0.35 | 157 | 247 | 90 |
+| 0.30 | 204 | 303 | 99 |
+
+GeoPT 原论文报告最高约 2 倍的收敛加速。采用相同的 epoch-to-target 口径，以 scratch 的最佳验证误差 `0.285250` 为共同目标，预训练在第 220 epoch 首次达到，scratch 在第 384 epoch 达到，对应 **1.75 倍收敛速度**，或所需 epoch 减少 42.71%。在共同的前 363 epochs 内，验证相对 L2 的逐 epoch 均值为 `0.392920`（预训练）和 `0.454166`（scratch）。这说明预训练的优势不仅体现在最终 loss，也体现在整个优化过程中的更快下降。
+
+![GeoPT pretrained and from-scratch convergence](../../../data/geopt_robotics_runs/h1_a1mm_16wind_headwind_v2/figures/convergence/seed_17/volume_loss_convergence.png)
+
+图中浅色线为逐 epoch 原始值，深色线为 10-epoch 移动平均；最佳 checkpoint 仍按原始验证 loss 选择。当前结论基于单个 `seed=17`，因此可描述为本次实验中的收敛加速，尚不能声称具有统计显著性。
 
 ## 9. 当前解释与限制
 
@@ -174,15 +191,7 @@ U = (-speed*cos(yaw), -speed*sin(yaw), 0)
 1. 单 seed 的 7.05% 综合改善不能代表统计显著性；
 2. 预训练并未在速度模长 MAE 上优于 scratch；
 3. 固定姿态结果不能代表跨姿态或跨机器人泛化；
-4. 稳态 RANS 不能替代实验、LES 或瞬态尾流验证；
-5. 当前网格尚未完成系统性网格无关性研究和边界层优化。
 
-## 10. 组会讨论问题
-
-1. 下一阶段优先增加三个随机种子，还是先加入更多机器人姿态？
-2. 应优先优化近壁 CFD 标签，还是增加尾流加权损失和近壁采样？
-3. 评价指标是否应从全域相对 L2 扩展到近壁、尾流和远场分区指标？
-4. 跨姿态实验应采用姿态留一测试，还是联合训练后测试未见姿态？
 
 ## 11. 产物位置
 
@@ -194,4 +203,7 @@ U = (-speed*cos(yaw), -speed*sin(yaw), 0)
 - Scratch 启动脚本：`scripts/run_transolver_scratch.sh`
 - Scratch 指标：`metrics/volume/scratch/seed_17.json`
 - Scratch 图表：`figures/volume/scratch/seed_17`
+- 逐 epoch loss：`metrics/convergence/seed_17/volume_epoch_losses.csv`
+- 收敛速度摘要：`metrics/convergence/seed_17/volume_convergence_summary.json`
+- 收敛图：`figures/convergence/seed_17/volume_loss_convergence.png`（同时提供 PDF）
 - H1 十姿态审计：`/essfs10/daishibo/data/humanoid_pose_cfd_runs/20260722_historical_standard_audit_v1/HISTORICAL_STANDARD_REPORT.md`
