@@ -1,0 +1,29 @@
+{
+  "generated_by": "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/scripts/summarize_h1_16wind_test_rollouts.py",
+  "completed_evaluations": 24,
+  "budgets": [
+    500,
+    1500
+  ],
+  "models": [
+    "dynamic_geopt",
+    "dynamic_scratch",
+    "mgn_knn",
+    "sdf_gns"
+  ],
+  "seeds": [
+    17,
+    29,
+    43
+  ],
+  "rollout_steps_per_test_wind": 199,
+  "outputs": [
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/h1_16wind_test_long_rollout_20260816/1500_update_test_long_rollout_relative_l2_zh.pdf",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/h1_16wind_test_long_rollout_20260816/1500_update_test_long_rollout_relative_l2_zh.png",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/h1_16wind_test_long_rollout_20260816/500_update_test_long_rollout_relative_l2_zh.pdf",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/h1_16wind_test_long_rollout_20260816/500_update_test_long_rollout_relative_l2_zh.png",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/h1_16wind_test_long_rollout_20260816/TEST_LONG_ROLLOUT_REPORT_ZH.md",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/h1_16wind_test_long_rollout_20260816/test_rollout_per_step.csv",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/h1_16wind_test_long_rollout_20260816/test_rollout_summary.csv"
+  ]
+}

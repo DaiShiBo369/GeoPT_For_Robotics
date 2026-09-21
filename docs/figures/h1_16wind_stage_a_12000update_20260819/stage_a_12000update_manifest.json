@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-08-19T05:43:30+00:00",
+  "run_root": "/essfs10/daishibo/data/geopt_dynamic_cfd_runs/h1_16wind_stage_a_12000_ablation_seed17_v1/runs",
+  "runs": {
+    "raw_dynamic_geopt": "raw + GeoPT",
+    "raw_dynamic_scratch": "raw + scratch",
+    "balanced_dynamic_geopt": "balanced + GeoPT",
+    "balanced_dynamic_scratch": "balanced + scratch"
+  },
+  "seed": 17,
+  "total_updates": 12000,
+  "points": 250000,
+  "figures": [
+    "stage_a_12000update_loss_curves_zh.png",
+    "stage_a_12000update_train_loss_by_wind_zh.png",
+    "stage_a_12000update_validation_199_by_wind_zh.png"
+  ],
+  "caveats": [
+    "四个 run 均为单 seed 17；balanced loss 与 raw loss 的绝对值口径不同，不宜直接跨口径比较数值。",
+    "validation relative L2 以 persistence = 1.0 归一；低于 1.0 表示优于 persistence。"
+  ]
+}

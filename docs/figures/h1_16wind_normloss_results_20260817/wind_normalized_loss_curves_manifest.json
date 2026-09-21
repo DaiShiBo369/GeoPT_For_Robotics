@@ -1,0 +1,25 @@
+{
+  "generated_by": "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/scripts/render_h1_16wind_wind_normalized_loss_curves.py",
+  "source_root": "/essfs10/daishibo/data/geopt_dynamic_cfd_runs/h1_16wind_fullpoint_1500update_wind_normalized_loss_v1",
+  "models": [
+    "dynamic_geopt",
+    "dynamic_scratch",
+    "mgn_knn",
+    "sdf_gns"
+  ],
+  "seeds": [
+    17,
+    29,
+    43
+  ],
+  "plot_contract": {
+    "training": "train_loss_raw and train_loss_balanced at every optimizer update",
+    "validation": "validation_rollout_relative_l2 at actual validation epochs only",
+    "lines": "individual seeds plus mean and population standard deviation",
+    "best_checkpoint_markers": true
+  },
+  "outputs": [
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/h1_16wind_normloss_results_20260817/1500_update_wind_normalized_loss_curves_zh.png",
+    "/essfs10/daishibo/workspaces/geopt-dynamic-cfd-16wind-production/docs/figures/h1_16wind_normloss_results_20260817/1500_update_wind_normalized_loss_curves_zh.pdf"
+  ]
+}
